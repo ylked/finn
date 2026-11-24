@@ -269,8 +269,9 @@ def _names_person(tx: Transaction, person: Account) -> bool:
     """Whether the transaction shows this person's name (a name token or one of the account's keywords)."""
     from ..matching import tokens
 
+    # only the bank's own text: tx.counterparty may already hold the model's guess
     be = next((ln.bank_entry for ln in tx.lines if ln.bank_entry), None)
-    words = tokens(tx.counterparty, tx.description, be.remittance_info if be else None)
+    words = tokens(be.description, be.counterparty, be.remittance_info) if be else tokens(tx.description)
     names = {w for w in tokens(person.name, person.keywords) if len(w) >= 3}
     return bool(words & names)
 
