@@ -68,7 +68,7 @@ def test_person_account_needs_the_name(client, accounts, monkeypatch):
         led = db.query(Ledger).one()
         bank, susp = accounts["1020"]["id"], suspense_account(db, led.id).id
         ids = []
-        for text in ("Credit UBS TWINT // T Pesic", "Credit UBS TWINT // Mariem Baccari"):
+        for text in ("Credit UBS TWINT // T Pesic", "Credit UBS TWINT // BACCARI, MARIEM"):
             tx = create_transaction(db, led.id, dt.date(2026, 3, 1), text,
                                     [LineIn(bank, Decimal("11")), LineIn(susp, Decimal("-11"))], source="manual", state="unclassified")
             db.flush()
@@ -80,6 +80,8 @@ def test_person_account_needs_the_name(client, accounts, monkeypatch):
         assert classify_with_ai(db, db.get(Transaction, ids[1])) is True
         assert any(ln.account_id == person["id"] for ln in db.get(Transaction, ids[1]).lines)
         db.rollback()
+    from app.ai.classify import fold
+    assert fold("Maëlys Bühler") == "maelys buehler"
 
 
 def test_receipt_flow(client, accounts, monkeypatch):

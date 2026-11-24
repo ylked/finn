@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
@@ -62,6 +63,15 @@ def apply_target(tx: Transaction, account: Account, state: str, reason: str, con
     return True
 
 
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
+
+
+def fold(text: str | None) -> str:
+    """Lower case without accents, umlauts spelled out as banks do: "Bühler Maëlys" -> "buehler maelys"."""
+    t = (text or "").lower().translate(_UMLAUT)
+    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+
+
 def apply_rules(db: Session, tx: Transaction) -> bool:
     source, suspense = split_lines(tx)
     if source is None or len(suspense) != 1:
@@ -97,9 +107,9 @@ def apply_rules(db: Session, tx: Transaction) -> bool:
             Account.keywords.is_not(None),
         )
     ).all()
-    words = set(re.findall(r"\w+", text))
+    words = set(re.findall(r"\w+", fold(text)))
     for p in persons:
-        kw = set(re.findall(r"\w+", (p.keywords or "").lower()))
+        kw = set(re.findall(r"\w+", fold(p.keywords)))
         if not kw:
             continue
         # all name tokens must appear; a single-token name only matches incoming money
@@ -271,8 +281,8 @@ def _names_person(tx: Transaction, person: Account) -> bool:
 
     # only the bank's own text: tx.counterparty may already hold the model's guess
     be = next((ln.bank_entry for ln in tx.lines if ln.bank_entry), None)
-    words = tokens(be.description, be.counterparty, be.remittance_info) if be else tokens(tx.description)
-    names = {w for w in tokens(person.name, person.keywords) if len(w) >= 3}
+    words = tokens(*map(fold, (be.description, be.counterparty, be.remittance_info) if be else (tx.description,)))
+    names = {w for w in tokens(fold(person.name), fold(person.keywords)) if len(w) >= 3}
     return bool(words & names)
 
 
