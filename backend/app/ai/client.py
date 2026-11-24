@@ -24,7 +24,7 @@ def client() -> OpenAI:
     if not s.ai_base_url:
         raise AIError("AI is not configured")
     if _client is None:
-        _client = OpenAI(base_url=s.ai_base_url, api_key=s.ai_api_key or "none", timeout=s.ai_timeout, max_retries=2)
+        _client = OpenAI(base_url=s.ai_base_url, api_key=s.ai_api_key or "none", timeout=s.ai_timeout, max_retries=1)
     return _client
 
 
@@ -47,20 +47,11 @@ def _extract_json(text: str) -> dict:
 
 
 def chat_json(model: str, messages: list[dict], temperature: float = 0.0) -> dict:
-    """Ask for a JSON object. Falls back to plain completion if response_format is unsupported."""
-    c = client()
+    """Ask for a JSON object. The prompts ask for JSON and the answer is parsed leniently (code fences, prose
+    around it): no ``response_format``, which providers support unevenly (Infomaniak dropped "json_object")."""
     try:
-        resp = c.chat.completions.create(
-            model=model, messages=messages, temperature=temperature, response_format={"type": "json_object"}
-        )
-    except Exception as e:  # some compatible servers reject response_format
-        msg = str(e).lower()
-        if "response_format" not in msg and "json" not in msg:
-            raise AIError(str(e)) from e
-        log.info("response_format unsupported, retrying without it")
-        try:
-            resp = c.chat.completions.create(model=model, messages=messages, temperature=temperature)
-        except Exception as e2:
-            raise AIError(str(e2)) from e2
+        resp = client().chat.completions.create(model=model, messages=messages, temperature=temperature)
+    except Exception as e:
+        raise AIError(str(e)) from e
     content = resp.choices[0].message.content or ""
     return _extract_json(content)

@@ -85,7 +85,7 @@ def test_classify_over_http(client, accounts, ai, reject):
     assert tx["state"] == "auto", tx["ai_reason"]
     assert any(ln["account_code"] == "4120" for ln in tx["lines"])
     assert calls[0]["model"] == "text-m"
-    assert ("response_format" in calls[-1]) is (not reject)
+    assert "response_format" not in calls[-1] and len(calls) == 1  # one request, no format the provider may refuse
     assert "Dekhli Nima" in calls[0]["messages"][0]["content"]  # account owner passed to the model
     mode["reject_format"] = False
 
