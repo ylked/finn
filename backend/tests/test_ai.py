@@ -73,6 +73,7 @@ def test_person_account_needs_the_name(client, accounts, monkeypatch):
                                     [LineIn(bank, Decimal("11")), LineIn(susp, Decimal("-11"))], source="manual", state="unclassified")
             db.flush()
             ids.append(tx.id)
+        db.get(Transaction, ids[0]).counterparty = "Mariem Baccari"  # a guess written earlier must not count
         assert classify_with_ai(db, db.get(Transaction, ids[0])) is False
         t0 = db.get(Transaction, ids[0])
         assert t0.state == "unclassified" and "name not in the transaction" in t0.ai_reason

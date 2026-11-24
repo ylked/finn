@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-finn}
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - ${APP_DIR:-./volumes}/db:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finn} -d ${POSTGRES_DB:-finn}"]
       interval: 5s
@@ -25,10 +25,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finn}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-finn}
     volumes:
-      - uploads:/data/uploads
+      - ${APP_DIR:-./volumes}/uploads:/data/uploads
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
 
-volumes:
-  db-data:
-  uploads:
