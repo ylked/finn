@@ -38,13 +38,47 @@ def test_ai_classification_and_review(client, accounts, monkeypatch):
     assert auto["total"] >= 1
     assert all("Uber" in t["description"] or "UBER" in t["description"] for t in auto["items"])
     t = auto["items"][0]
-    assert t["ai_confidence"] == 0.93 and any(ln["account_code"] == "4120" for ln in t["lines"])
+    # no past classification behind it: the model's own confidence is capped
+    assert t["ai_confidence"] == 0.8 and any(ln["account_code"] == "4120" for ln in t["lines"])
     # confirm in bulk
     r = client.post("/api/transactions/confirm", json=[x["id"] for x in auto["items"]]).json()
     assert r["confirmed"] == auto["total"]
     # failed ones stay unclassified and keep a reason
     left = client.get("/api/transactions", params={"state": "unclassified"}).json()["items"][0]
     assert "AI error" in (left["ai_reason"] or "")
+
+
+def test_person_account_needs_the_name(client, accounts, monkeypatch):
+    """The model may not put a payment on a person's account when that person is not named."""
+    from app.ai import classify
+    from app.config import get_settings
+    from app.db import SessionLocal
+    import datetime as dt
+
+    from app.accounting import LineIn, create_transaction, suspense_account
+    from app.ai.classify import classify_with_ai
+    from app.models import Ledger, Transaction
+
+    s = get_settings()
+    monkeypatch.setattr(s, "ai_base_url", "http://fake")
+    person = client.post("/api/accounts/persons", json={"name": "Mariem Baccari", "owed_to_me": True}).json()
+    monkeypatch.setattr(classify, "chat_json", lambda model, messages: {
+        "account_code": person["code"], "confidence": 0.95, "reason": "variante du nom"})
+    with SessionLocal() as db:
+        led = db.query(Ledger).one()
+        bank, susp = accounts["1020"]["id"], suspense_account(db, led.id).id
+        ids = []
+        for text in ("Credit UBS TWINT // T Pesic", "Credit UBS TWINT // Mariem Baccari"):
+            tx = create_transaction(db, led.id, dt.date(2026, 3, 1), text,
+                                    [LineIn(bank, Decimal("11")), LineIn(susp, Decimal("-11"))], source="manual", state="unclassified")
+            db.flush()
+            ids.append(tx.id)
+        assert classify_with_ai(db, db.get(Transaction, ids[0])) is False
+        t0 = db.get(Transaction, ids[0])
+        assert t0.state == "unclassified" and "name not in the transaction" in t0.ai_reason
+        assert classify_with_ai(db, db.get(Transaction, ids[1])) is True
+        assert any(ln.account_id == person["id"] for ln in db.get(Transaction, ids[1]).lines)
+        db.rollback()
 
 
 def test_receipt_flow(client, accounts, monkeypatch):

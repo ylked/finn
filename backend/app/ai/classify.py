@@ -235,7 +235,10 @@ one), or repayment by a person (receivable account of that person).
 - Transfers between the user's own accounts (bank, savings, Revolut, credit card payment, prepaid cards) -> the \
 matching asset / liability account, NOT an expense.
 - A payment to a credit card issuer settles the credit card liability account.
-- If a person (individual name) sends money and a receivable account exists for that person, use it.
+- If a person (individual name) sends money and a receivable account exists for THAT person, use it. Only \
+when the transaction shows that person's name (or a name listed in the account's keywords): a different name \
+is a different person, never a "variant". A person with no account of their own -> answer null.
+- When you cannot tell, answer "account_code": null rather than guessing: the user classifies it.
 - The user (account holder) is: {owners}. Money from/to the user's own name is a transfer between the user's \
 own accounts (e.g. online payment accounts, savings), never income or expense.
 - TWINT, Apple Pay, debit card, e-banking are payment methods, not accounts: "Credit UBS TWINT // NAME" means NAME \
@@ -245,7 +248,7 @@ sent money to the user, "Payment UBS TWINT // SHOP" is a purchase at SHOP.
 - confidence: 0.9 or more only when the merchant history or a near-identical past entry supports the choice; \
 0.6-0.85 from the merchant's name and general knowledge; below 0.5 when guessing.
 - Never invent account codes. Answer with JSON only, the reason first:
-{{"reason": "<short reason in {lang}, citing the evidence used>", "account_code": "<code>", \
+{{"reason": "<short reason in {lang}, citing the evidence used>", "account_code": "<code or null>", \
 "confidence": <0..1>, "counterparty": "<clean merchant or person name>", "merchant": "<brand / shop name \
 without branch, city or legal form, e.g. 'Migros' for 'Migros M Dorigny'; null for people and own-account \
 transfers>", "merchant_domain": "<the merchant's main website domain if you are confident, e.g. 'migros.ch', \
@@ -262,8 +265,25 @@ def pick_account(answer: object, accounts: list[Account]) -> Account | None:
     return by_code.get(first)
 
 
-def build_messages(db: Session, ledger: Ledger, tx: Transaction, source: JournalLine) -> tuple[list[dict], list[Account]]:
-    """The classification prompt for ``tx`` and the accounts it may choose from (no side effect)."""
+def _names_person(tx: Transaction, person: Account) -> bool:
+    """Whether the transaction shows this person's name (a name token or one of the account's keywords)."""
+    from ..matching import tokens
+
+    be = next((ln.bank_entry for ln in tx.lines if ln.bank_entry), None)
+    words = tokens(tx.counterparty, tx.description, be.remittance_info if be else None)
+    names = {w for w in tokens(person.name, person.keywords) if len(w) >= 3}
+    return bool(words & names)
+
+
+def _supported(evidence: list[dict], merchant_hist: list[str], code: str) -> bool:
+    """Whether the user's own past classifications point to this account."""
+    return any(h.startswith(code + " ") for h in merchant_hist) or any(
+        any(a.startswith(code + " ") for a in e["accounts"]) for e in evidence)
+
+
+def build_messages(db: Session, ledger: Ledger, tx: Transaction, source: JournalLine
+                   ) -> tuple[list[dict], list[Account], tuple[list[dict], list[str]]]:
+    """The classification prompt for ``tx``, the accounts it may choose from and the evidence shown (no side effect)."""
     accounts = _chart_for_prompt(db, tx.ledger_id, {source.account_id})
     groups = {a.id: a.name for a in db.scalars(select(Account).where(Account.ledger_id == tx.ledger_id, Account.is_group))}
     examples, merchant_hist, typical = _evidence(db, tx, source)
@@ -306,7 +326,7 @@ def build_messages(db: Session, ledger: Ledger, tx: Transaction, source: Journal
         + "\n\nsimilar_past:\n" + json.dumps(examples, ensure_ascii=False)
         + "\n\nTransaction:\n" + json.dumps(payload, ensure_ascii=False)
     )
-    return [{"role": "system", "content": system}, {"role": "user", "content": user}], accounts
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}], accounts, (examples, merchant_hist)
 
 
 def classify_with_ai(db: Session, tx: Transaction) -> bool:
@@ -316,8 +336,16 @@ def classify_with_ai(db: Session, tx: Transaction) -> bool:
     if source is None or len(suspense) != 1:
         tx.ai_status = "skipped"
         return False
-    messages, accounts = build_messages(db, ledger, tx, source)
+    messages, accounts, (examples, merchant_hist) = build_messages(db, ledger, tx, source)
     data = chat_json(settings.ai_text_model, messages)
+    reason = str(data.get("reason") or "")
+    cp = str(data.get("counterparty") or "").strip()
+    if cp and not tx.counterparty:
+        tx.counterparty = cp[:255]
+    if data.get("account_code") in (None, "", "null"):
+        tx.ai_reason = f"IA : à classer / to classify — {reason}"[:1000]
+        tx.ai_confidence = None
+        return False
     target = pick_account(data.get("account_code"), accounts)
     code = str(data.get("account_code", "")).strip()
     if target is None:
@@ -326,10 +354,16 @@ def classify_with_ai(db: Session, tx: Transaction) -> bool:
         conf = max(0.0, min(1.0, float(data.get("confidence", 0.5))))
     except (TypeError, ValueError):
         conf = 0.5
-    reason = str(data.get("reason") or "")
-    cp = str(data.get("counterparty") or "").strip()
-    if cp and not tx.counterparty:
-        tx.counterparty = cp[:255]
+    supported = _supported(examples, merchant_hist, target.code)
+    # a person's account only when that person is named: the model readily sees "variants" of names
+    if target.kind == "receivable" and not supported and not _names_person(tx, target):
+        tx.ai_reason = (f"Suggestion {target.code} {target.name} écartée : nom absent de la transaction / "
+                        f"rejected: name not in the transaction — {reason}")[:1000]
+        tx.ai_confidence = None
+        return False
+    # self-reported confidence is optimistic: without the user's own history behind it, cap it
+    if not supported:
+        conf = min(conf, 0.8)
     if tx.merchant_id is None and not tx.merchant_locked:
         from ..merchants import Matcher
 
