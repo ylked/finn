@@ -1,5 +1,6 @@
 import datetime as dt
 import hashlib
+import logging
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ from ..schemas import ReceiptOut
 from ..worker import worker
 from .transactions import _load, to_out
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/receipts", tags=["receipts"])
 
 ALLOWED = {
@@ -51,9 +53,19 @@ def _sniff(content: bytes, declared: str | None, name: str) -> str | None:
         return "image/png"
     if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
         return "image/webp"
-    if content[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftyphevc", b"ftypmsf1"):
+    if content[4:8] == b"ftyp" and content[8:12] in _HEIF_BRANDS:
         return "image/heic"
     return None
+
+
+_HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"msf1"}
+
+
+def describe(content: bytes, declared: str | None) -> str:
+    """What was received, for an error message: declared type, size and first bytes."""
+    head = content[:24]
+    shown = head.decode("utf-8", "replace") if all(32 <= b < 127 or b in (9, 10, 13) for b in head) else head.hex(" ")
+    return f"received {declared or 'no content type'}, {len(content)} bytes, starting with: {shown!r}"
 
 
 async def store_upload(db: Session, c: Ctx, f: UploadFile, *, kind: str = "receipt") -> Receipt:
@@ -66,7 +78,9 @@ async def store_upload(db: Session, c: Ctx, f: UploadFile, *, kind: str = "recei
         raise HTTPException(413, f"{f.filename}: too large")
     mime = _sniff(content, f.content_type, f.filename or "")
     if mime not in ALLOWED:
-        raise HTTPException(415, f"{f.filename}: unsupported file type (JPG, PNG, HEIC, WebP, PDF)")
+        what = describe(content, f.content_type)
+        log.warning("upload refused (%s): %s", f.filename, what)
+        raise HTTPException(415, f"{f.filename}: unsupported file type (JPG, PNG, HEIC, WebP, PDF); {what}")
     path = base / f"{uuid.uuid4().hex}{ALLOWED[mime]}"
     path.write_bytes(content)
     r = Receipt(
