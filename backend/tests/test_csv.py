@@ -128,3 +128,17 @@ def test_row_with_amount_but_no_date_is_reported_not_dropped():
     entries, errors = parse(data, m, "CHF")
     assert len(entries) == 1
     assert len(errors) == 2 and all("no date" in e for e in errors)
+
+
+def test_new_export_read_with_other_settings_does_not_duplicate(client, accounts):
+    """The first import took the text as description; a later export, read without description,
+    adds only its new row (recognised by the identical raw rows), not the whole file again."""
+    import json
+
+    card = accounts["2051"]["id"]
+    first = CARD.replace(b"1;;PAIEMENT MERCI;;500.00;20.11.2026\n", b"")
+    client.post("/api/imports", files={"files": ("a.csv", first)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    later = CARD + b"1;21.11.2026;BAKERY;3.00;;22.11.2026\n"
+    r = client.post("/api/imports", files={"files": ("b.csv", later)},
+                    data={"account_id": card, "mapping": json.dumps({**CARD_MAP, "description_columns": []})}).json()["results"][0]
+    assert r["new"] == 2 and r["duplicates"] == 2, r
