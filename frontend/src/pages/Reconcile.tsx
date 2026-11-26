@@ -1,12 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, FileText, Link2, Lock, LockOpen, Paperclip, Unlink,
+  AlertTriangle, ArrowLeft, Download, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, FileText, Link2, Lock, LockOpen, Paperclip, Unlink,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { TxSheet } from '../components/Tx'
 import { Badge, Money, PageTitle, Segmented, Sheet, Spinner, useToast } from '../components/ui'
-import { api, qs } from '../lib/api'
+import { api, download, qs } from '../lib/api'
 import { cls, fmtDate, money, num } from '../lib/format'
 import { useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
@@ -210,9 +210,10 @@ function Months({ st, onMonth, onFile }: { st: Statements; onMonth: (m: string) 
 
 export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose: () => void; onOpen: (tx: number) => void }) {
   const { t, locale } = useI18n()
+  const toast = useToast()
   const q = useQuery({
     queryKey: ['imports', 'entries', id],
-    queryFn: () => api.get<{ filename: string; account: string; from_date: string; to_date: string; opening_balance: string | null; closing_balance: string | null; entries: { id: number; date: string; amount: string; description: string; transaction: TxBrief | null }[] }>(`/api/imports/${id}/entries`),
+    queryFn: () => api.get<{ filename: string; has_file: boolean; account: string; from_date: string; to_date: string; opening_balance: string | null; closing_balance: string | null; entries: { id: number; date: string; amount: string; description: string; transaction: TxBrief | null }[] }>(`/api/imports/${id}/entries`),
     enabled: !!id,
   })
   const f = q.data
@@ -225,6 +226,9 @@ export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose:
             {f.opening_balance != null && <> · {t('rec_opening')} <Money value={f.opening_balance} /></>}
             {f.closing_balance != null && <> · {t('statement_balance')} <Money value={f.closing_balance} /></>}
           </div>
+          {f.has_file
+            ? <button className="btn-secondary px-2.5 py-1 text-xs" onClick={() => download(`/api/imports/${id}/file`).catch((e) => toast(String((e as Error).message), 'error'))}><Download className="h-3.5 w-3.5" /> {t('imp_download')}</button>
+            : <p className="text-xs text-slate-500">{t('imp_no_file')}</p>}
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {f.entries.map((e) => (
               <button key={e.id} className="flex w-full items-center gap-2 py-2 text-left" disabled={!e.transaction} onClick={() => e.transaction && onOpen(e.transaction.id)}>
