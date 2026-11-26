@@ -7,7 +7,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { TxSheet } from '../components/Tx'
 import { Badge, Money, PageTitle, Segmented, Sheet, Spinner, useToast } from '../components/ui'
 import { api, qs } from '../lib/api'
-import { cls, fmtDate, num } from '../lib/format'
+import { cls, fmtDate, money, num } from '../lib/format'
 import { useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import { AccountCard, problems, useChecks } from './Checks'
@@ -30,7 +30,7 @@ interface Month {
 }
 interface Statements { account_id: number; has_balance: boolean; first_date: string; last_date: string; reconciled_until: string | null; months: Month[] }
 interface RegRow { line_id: number; transaction_id: number; date: string; entry_date: string; description: string; counterparty: string | null; source: string; state: string; accounts: string[]; amount: string; balance: string; on_statement: boolean; off_statement: boolean }
-interface Register { rows: RegRow[]; days: { date: string; statement: string; books: string; difference: string }[]; first_difference: string | null; has_balance: boolean; opening: string }
+interface Register { opening_difference: string; rows: RegRow[]; days: { date: string; statement: string; books: string; difference: string }[]; first_difference: string | null; has_balance: boolean; opening: string }
 
 // ------------------------------------------------------------------ helpers
 const err = (toast: ReturnType<typeof useToast>) => (e: unknown) => toast(String((e as Error).message), 'error')
@@ -271,6 +271,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
   const b = r.books.find((x) => x.line_id === selB)
   const canPair = s && b && Math.abs(num(s.amount) - num(b.amount)) < 0.005
   const diff = r.closing.difference != null ? num(r.closing.difference) : null
+  const carried = r.opening.statement != null ? num(r.opening.books) - num(r.opening.statement) : 0
   const locked = r.account.reconciled_until && r.account.reconciled_until >= r.end
 
   return (
@@ -289,6 +290,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
             : r.todo ? t('rec_todo', { n: r.todo }) : <span className="text-emerald-700 dark:text-emerald-400">{t('rec_month_ok')}</span>}
           {r.covered_until && r.statement_until && r.covered_until < r.statement_until && <> · <span className="text-red-600">{t('rec_month_partial', { d: fmtDate(r.covered_until, locale) })}</span></>}
           {!r.statement_until && <> · {t('rec_month_missing')}</>}
+          {Math.abs(carried) > 0.005 && <> · <span className="text-amber-700 dark:text-amber-400">{t('rec_carried', { v: money(carried) })}</span></>}
         </div>
       </div>
 
@@ -437,9 +439,12 @@ function RegisterView({ accountId, month, onOpen }: { accountId: number; month: 
   r.rows.forEach((row, i) => { if (r.rows[i + 1]?.date !== row.date) lastOfDay.add(row.line_id) })
   return (
     <div className="space-y-3">
+      {r.has_balance && num(r.opening_difference) !== 0 && (
+        <p className="card flex items-center gap-2 p-3 text-sm text-amber-800 ring-1 ring-amber-200 dark:text-amber-300 dark:ring-amber-900"><AlertTriangle className="h-4 w-4" />{t('reg_carried', { v: money(r.opening_difference) })}</p>
+      )}
       {r.has_balance && (r.first_difference
         ? <p className="card flex items-center gap-2 p-3 text-sm text-red-700 ring-1 ring-red-200 dark:text-red-400 dark:ring-red-900"><AlertTriangle className="h-4 w-4" />{t('reg_first_diff', { d: fmtDate(r.first_difference, locale) })}</p>
-        : <p className="card flex items-center gap-2 p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{t('reg_all_agree')}</p>)}
+        : num(r.opening_difference) === 0 && <p className="card flex items-center gap-2 p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{t('reg_all_agree')}</p>)}
       <p className="text-xs text-slate-500">{t('reg_help')}</p>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
