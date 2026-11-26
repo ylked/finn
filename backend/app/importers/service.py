@@ -208,10 +208,22 @@ def _add_entries(db: Session, ledger: Ledger, account: Account, batch: ImportBat
             )
         )
     )
+    # CSV rows also count as known when the very same row is already stored on the account: the key
+    # depends on the column mapping, so a re-export read with other settings would otherwise duplicate
+    # everything. Counted, so two identical rows in a file stay two lines.
+    raw_known: Counter[str] = Counter()
+    if batch.kind == "csv":
+        raw_known.update(json.dumps(r, sort_keys=True) for r in db.scalars(
+            select(BankEntry.raw).where(BankEntry.account_id == account.id, BankEntry.batch_id != batch.id)))
     matcher = Matcher(db, ledger)
     for e in entries:
         if e.amount == 0:
             res.zero += 1
+            continue
+        rk = json.dumps(e.raw, sort_keys=True) if raw_known else None
+        if rk and raw_known[rk]:
+            raw_known[rk] -= 1
+            res.duplicates += 1
             continue
         if e.dedup_key in existing:
             res.duplicates += 1
