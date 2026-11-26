@@ -50,6 +50,12 @@ def apply_target(tx: Transaction, account: Account, state: str, reason: str, con
     _, suspense = split_lines(tx)
     if len(suspense) != 1:
         return False
+    db = object_session(tx)
+    if db is not None:
+        from ..history import mark
+
+        actor = "ai" if reason.startswith("IA") else "rule"
+        mark(db, tx, actor, reason[:300])
     suspense[0].account_id = account.id
     suspense[0].account = account
     tx.state = state
@@ -57,7 +63,6 @@ def apply_target(tx: Transaction, account: Account, state: str, reason: str, con
     tx.ai_confidence = confidence
     from ..matching import merge_mirror
 
-    db = object_session(tx)
     if db is not None:
         merge_mirror(db, tx)
     return True

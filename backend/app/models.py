@@ -103,6 +103,8 @@ class Account(TimestampMixin, Base):
     keywords: Mapped[str | None] = mapped_column(Text)
     opening_balance: Mapped[Decimal | None] = mapped_column(Money)
     opening_date: Mapped[dt.date | None] = mapped_column(Date)
+    # reconciled with the statements up to this date: entries on or before it are closed (see app.history)
+    reconciled_until: Mapped[dt.date | None] = mapped_column(Date)
 
     parent: Mapped[Account | None] = relationship(remote_side=[id])
 
@@ -362,3 +364,21 @@ class ApiToken(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
     last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TransactionEvent(Base):
+    """One change to an entry: who (actor), what (summary), and the entry before / after (see app.history)."""
+
+    __tablename__ = "transaction_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
+    transaction_id: Mapped[int] = mapped_column(Integer, index=True)  # no FK: the history outlives the entry
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+    actor: Mapped[str] = mapped_column(String(16))  # user | ai | rule | receipt | import | merge | invoice
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    action: Mapped[str] = mapped_column(String(16))  # created | changed | deleted
+    summary: Mapped[str] = mapped_column(Text, default="")
+    before: Mapped[dict | None] = mapped_column(JSON)
+    after: Mapped[dict | None] = mapped_column(JSON)
+    undone_by: Mapped[int | None] = mapped_column(Integer)

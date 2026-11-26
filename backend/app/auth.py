@@ -143,6 +143,7 @@ def ctx(request: Request, user: User = Depends(current_user), db: Session = Depe
     m = db.scalar(q.order_by(LedgerMember.ledger_id).limit(1))
     if m is None:
         raise HTTPException(403, "No access to this ledger")
+    db.info["user_id"] = user.id  # entry history: who made the change
     return Ctx(user=user, ledger=db.get(Ledger, m.ledger_id), role=m.role)
 
 

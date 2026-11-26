@@ -122,6 +122,10 @@ def merge_mirror(db: Session, tx: Transaction) -> list[int]:
             continue  # nothing, or ambiguous
         c = cands[0]
         d = c.transaction
+        from .history import mark
+
+        mark(db, d, "merge", f"Fusionnée dans #{tx.id} (même mouvement) / merged into #{tx.id}")
+        mark(db, tx, None, f"Fusion avec #{d.id} / merged with #{d.id}")
         be_id = c.bank_entry_id
         c.bank_entry_id = None
         db.flush()

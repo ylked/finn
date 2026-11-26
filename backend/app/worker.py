@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from sqlalchemy import func, or_, select
 
+from . import history  # noqa: F401  (entry history hooks)
 from .ai.classify import classify_with_ai
 from .ai.client import AIError
 from .ai.receipts import extract, extract_invoice, try_match
@@ -37,6 +38,7 @@ def _guess_merchant(db, tx: Transaction) -> None:
 def _classify_one(tx_id: int) -> None:
     s = get_settings()
     with SessionLocal() as db:
+        db.info["actor"] = "ai"
         tx = db.scalar(
             select(Transaction)
             .where(Transaction.id == tx_id, Transaction.ai_status == "pending")
@@ -76,12 +78,21 @@ def _classify_one(tx_id: int) -> None:
                         t2.ai_status = "failed"
                     db2.commit()
             return
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            log.exception("classification of tx %s could not be saved", tx_id)
+            db.rollback()
+            t2 = db.get(Transaction, tx_id)
+            if t2:
+                t2.ai_status = "failed"
+                db.commit()
 
 
 def _receipt_one(rid: int) -> None:
     s = get_settings()
     with SessionLocal() as db:
+        db.info["actor"] = "receipt"
         r = db.scalar(
             select(Receipt).where(Receipt.id == rid, Receipt.status == "pending").with_for_update(skip_locked=True)
         )

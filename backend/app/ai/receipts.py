@@ -195,6 +195,9 @@ def apply_receipt_to_transaction(db: Session, receipt: Receipt, tx: Transaction,
     codes = {s["account_code"] for s in splits}
     accs = {a.code: a for a in db.scalars(
         select(Account).where(Account.ledger_id == tx.ledger_id, Account.code.in_(codes)))}
+    from ..history import mark
+
+    mark(db, tx, "receipt" if not force else None, f"Justificatif / receipt: {(receipt.extracted or {}).get('merchant') or receipt.filename}")
     lines = [LineIn(pay.account_id, pay.amount, pay.memo, pay.orig_amount, pay.orig_currency, pay.bank_entry_id)]
     for s in splits:
         acc = accs.get(s["account_code"])
