@@ -155,6 +155,32 @@ def _column_sign(header: list[str], rows: list[list[str]], column: str | None, s
     return -1 if neg > pos else 1
 
 
+def _date_or_none(v: str | None, fmt: str) -> dt.date | None:
+    try:
+        return _parse_date(v, fmt)
+    except CsvError:
+        return None
+
+
+def _fallback_date_column(rows: list[list[str]], m: CsvMapping, header: list[str]) -> int | None:
+    """The other column holding a date on most rows (e.g. the booking date next to the purchase date).
+
+    Card exports leave the purchase date empty on payments and fees; those rows are dated by it."""
+    try:
+        primary = header.index(m.date_column) if m.date_column in header else int(m.date_column)
+    except ValueError:
+        primary = -1
+    width = max((len(r) for r in rows), default=0)
+    best, best_n = None, 0
+    for i in range(width):
+        if i == primary:
+            continue
+        n = sum(1 for r in rows if i < len(r) and _date_or_none(r[i].strip() or None, m.date_format))
+        if n > best_n:
+            best, best_n = i, n
+    return best if best is not None and best_n * 2 >= len(rows) else None
+
+
 def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[ParsedEntry], list[str]]:
     text = decode(content, m.encoding)
     header, rows = _rows(text, m)
@@ -167,9 +193,14 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
     if m.amount_mode == "debit_credit":
         sign_out = _column_sign(header, rows, m.debit_column, m.decimal_separator)
         sign_in = _column_sign(header, rows, m.credit_column, m.decimal_separator)
+    fallback = _fallback_date_column(rows, m, header)
     for n, row in enumerate(rows, start=1 + m.skip_rows + (1 if m.has_header else 0)):
         try:
             date = _parse_date(_col(header, row, m.date_column), m.date_format)
+            if date is None and m.value_date_column:
+                date = _date_or_none(_col(header, row, m.value_date_column), m.date_format)
+            if date is None and fallback is not None and fallback < len(row):
+                date = _date_or_none(row[fallback].strip() or None, m.date_format)
             if date is None:
                 continue  # summary / blank lines
             if m.amount_mode == "debit_credit":

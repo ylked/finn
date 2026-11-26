@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
+from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -142,8 +144,22 @@ def import_entries(
     statement: ParsedStatement | None = None,
     user_id: int | None = None,
 ) -> ImportResult:
-    if db.scalar(select(ImportBatch.id).where(ImportBatch.ledger_id == ledger.id, ImportBatch.file_sha256 == file_hash)):
-        raise DuplicateFile(filename)
+    prior = db.scalar(select(ImportBatch).where(ImportBatch.ledger_id == ledger.id, ImportBatch.file_sha256 == file_hash))
+    if prior is not None:
+        # the same file again: only add rows an earlier import skipped (e.g. after an importer fix)
+        if statement is not None or prior.account_id != account.id:
+            raise DuplicateFile(filename)
+        known = Counter(json.dumps(r, sort_keys=True) for r in db.scalars(select(BankEntry.raw).where(BankEntry.batch_id == prior.id)))
+        missing = []
+        for e in entries:
+            k = json.dumps(e.raw, sort_keys=True)
+            if known[k]:
+                known[k] -= 1
+            elif e.amount:
+                missing.append(e)
+        if not missing:
+            raise DuplicateFile(filename)
+        return _add_entries(db, ledger, account, prior, missing, filename, user_id, added=True)
     batch = ImportBatch(
         ledger_id=ledger.id,
         account_id=account.id,
@@ -179,6 +195,12 @@ def import_entries(
             set_opening_balance(db, account, statement.opening_balance, opening_date, user_id)
             res.opening_set = True
 
+    return _add_entries(db, ledger, account, batch, entries, filename, user_id, res=res)
+
+
+def _add_entries(db: Session, ledger: Ledger, account: Account, batch: ImportBatch, entries: list[ParsedEntry],
+                 filename: str, user_id: int | None, res: ImportResult | None = None, added: bool = False) -> ImportResult:
+    res = res or ImportResult(batch.id, account.id, filename, total=len(entries))
     existing = set(
         db.scalars(
             select(BankEntry.dedup_key).where(
@@ -226,9 +248,17 @@ def import_entries(
         elif how in ("rule", "invoice"):
             res.classified_by_rule += 1
 
-    batch.entries_total = res.total
-    batch.entries_new = res.new
-    batch.entries_matched = res.matched
+    if added:
+        batch.entries_total = (batch.entries_total or 0) + res.total
+        batch.entries_new = (batch.entries_new or 0) + res.new
+        batch.entries_matched = (batch.entries_matched or 0) + res.matched
+        dates = [e.booking_date for e in entries]
+        batch.from_date = min([d for d in (batch.from_date, *dates) if d])
+        batch.to_date = max([d for d in (batch.to_date, *dates) if d])
+    else:
+        batch.entries_total = res.total
+        batch.entries_new = res.new
+        batch.entries_matched = res.matched
     db.flush()
     rematch_unmatched(db, ledger.id)
     return res
