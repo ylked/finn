@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, FileUp, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
 import { Badge, Field, Money, PageTitle, Sheet, useToast } from '../components/ui'
 import { api } from '../lib/api'
@@ -8,6 +9,7 @@ import { cls, fmtDate } from '../lib/format'
 import { useAccounts, useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { BankEntry, Batch, CsvMapping, CsvProfile } from '../lib/types'
+import { problems, useChecks } from './Checks'
 
 const DEFAULT_MAPPING: CsvMapping = {
   delimiter: 'auto',
@@ -61,6 +63,7 @@ export function Imports() {
   return (
     <div className="space-y-6">
       <PageTitle>{t('imports')}</PageTitle>
+      <Coverage />
       <div className="card space-y-4 p-4">
         <div>
           <div className="font-medium">{t('import_files')}</div>
@@ -339,5 +342,25 @@ function History() {
         ))}
       </div>
     </div>
+  )
+}
+
+function Coverage() {
+  const { t, locale } = useI18n()
+  const q = useChecks()
+  if (!q.data?.accounts.length) return null
+  return (
+    <Link to="/checks" className="card mb-4 block divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
+      {q.data.accounts.map((a) => {
+        const n = problems(a)
+        return (
+          <div key={a.account_id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            <span className="min-w-0 flex-1 truncate">{a.name}</span>
+            <span className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500')}>{t('imported_until', { d: fmtDate(a.last_date, locale) })}</span>
+            {n ? <Badge color="red">{t('checks_n_problems', { n })}</Badge> : <Badge color="green">{t('checks_account_ok')}</Badge>}
+          </div>
+        )
+      })}
+    </Link>
   )
 }

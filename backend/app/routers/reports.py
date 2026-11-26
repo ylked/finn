@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..accounting import balances, natural
+from ..checks import books_check
 from ..auth import Ctx, ctx
 from ..db import get_db
 from ..models import Account, Receipt, Transaction
@@ -177,3 +178,9 @@ def dashboard(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
         "ai_pending": db.scalar(select(func.count()).where(Transaction.ledger_id == c.ledger.id,
                                                            Transaction.ai_status == "pending")),
     }
+
+
+@router.get("/checks")
+def checks(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Are the books complete and in agreement with the imported statements? (see app.checks)"""
+    return books_check(db, c.ledger)

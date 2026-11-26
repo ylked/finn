@@ -141,6 +141,7 @@ class TransactionOut(ORM):
     merchant: MerchantBrief | None = None
     merchant_locked: bool = False
     stats_hidden: bool = False
+    off_statement: bool = False
     invoice: InvoiceBrief | None = None
     created_at: dt.datetime
     updated_at: dt.datetime

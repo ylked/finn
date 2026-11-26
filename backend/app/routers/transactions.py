@@ -96,10 +96,11 @@ def to_out(tx: Transaction, cls=TransactionOut):
         lines=lines,
         receipts=[ReceiptBrief.model_validate(r) for r in tx.receipts],
         reconcilable=bool(pay),
-        reconciled=bool(pay) and all(ln.bank_entry_id for ln in pay),
+        reconciled=bool(pay) and (tx.off_statement or all(ln.bank_entry_id for ln in pay)),
         merchant=brief(tx.merchant),
         merchant_locked=tx.merchant_locked,
         stats_hidden=tx.stats_hidden,
+        off_statement=tx.off_statement,
         invoice=invoice,
         created_at=tx.created_at,
         updated_at=tx.updated_at,
@@ -139,7 +140,9 @@ def list_transactions(
     if stats_hidden is not None:
         stmt = stmt.where(Transaction.stats_hidden.is_(stats_hidden))
     if source:
-        stmt = stmt.where(Transaction.source == source)
+        # "imported" = from a statement (camt or CSV); several origins may be given comma-separated
+        wanted = {x for part in source.split(",") for x in (("bank", "csv") if part == "imported" else (part,))}
+        stmt = stmt.where(Transaction.source.in_(wanted))
     if date_from:
         stmt = stmt.where(Transaction.date >= date_from)
     if date_to:
@@ -159,6 +162,7 @@ def list_transactions(
             exists()
             .where(JournalLine.transaction_id == Transaction.id, JournalLine.bank_entry_id.is_(None))
             .where(JournalLine.account_id.in_(select(ImportBatch.account_id)))
+            .where(Transaction.off_statement.is_(False))
         )
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.scalars(
@@ -371,6 +375,19 @@ class StatsHiddenIn(BaseModel):
     hidden: bool = True
 
 
+class OffStatementIn(BaseModel):
+    value: bool
+
+
+@router.put("/transactions/{tx_id}/off-statement", response_model=TransactionDetail)
+def off_statement(tx_id: int, body: OffStatementIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    """Confirm an entry will not appear on any statement (or undo): book checks stop reporting it."""
+    tx = _load(db, c, tx_id)
+    tx.off_statement = body.value
+    db.commit()
+    return to_out(_load(db, c, tx_id), TransactionDetail)
+
+
 @router.post("/transactions/stats-hidden")
 def set_stats_hidden(body: StatsHiddenIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Hide entries from the insights lists (largest expenses, merchants); totals keep counting them."""
@@ -404,17 +421,24 @@ def reclassify(tx_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_d
 
 
 @router.delete("/transactions/{tx_id}")
-def delete(tx_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+def delete(tx_id: int, keep: int | None = None, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    """Delete an entry. ``keep``: the entry it duplicates, which receives its documents and notes."""
     tx = _load(db, c, tx_id, lock=True)
+    target = _load(db, c, keep) if keep else None
     if any(ln.bank_entry_id for ln in tx.lines):
         raise HTTPException(
             409, "This transaction is backed by a bank statement; unlink the statement line or delete the import"
         )
     if tx.source == "opening":
         raise HTTPException(409, "Remove opening balances from the account settings")
-    for r in tx.receipts:
-        r.transaction_id = None
-        r.status = "unmatched" if r.extracted else "manual"
+    for r in list(tx.receipts):
+        if target is not None:
+            r.transaction, r.status = target, "matched"
+        else:
+            r.transaction_id = None
+            r.status = "unmatched" if r.extracted else "manual"
+    if target is not None and tx.notes:
+        target.notes = f"{target.notes}\n{tx.notes}" if target.notes else tx.notes
     invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id}
     for inv in db.scalars(select(Invoice).where(Invoice.transaction_id == tx.id)):
         inv.transaction_id = None  # deleting the booking turns the invoice back into a draft

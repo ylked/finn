@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, Bot, CheckCircle2, CreditCard, FileText, Landmark, ReceiptText, Sparkles, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Bot, CheckCircle2, CreditCard, FileText, Landmark, ReceiptText, ShieldAlert, Sparkles, Wallet } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { dueText } from '../components/Invoice'
@@ -9,6 +9,7 @@ import { api, qs } from '../lib/api'
 import { cls, money, num, today } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import type { InvoiceSummary, MerchantBrief } from '../lib/types'
+import { useChecks } from './Checks'
 import { BalanceCard, Kpi } from './Insights'
 
 interface Dash {
@@ -58,6 +59,7 @@ export function Dashboard() {
   const navigate = useNavigate()
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dash>('/api/reports/dashboard') })
   const monthStart = today().slice(0, 8) + '01'
+  const checks = useChecks()
   const m = useQuery({ queryKey: ['insights', monthStart, today()], queryFn: () => api.get<MonthInsights>(`/api/insights${qs({ start: monthStart, end: today() })}`) })
   if (!q.data) return <Spinner />
   const d = q.data
@@ -65,6 +67,7 @@ export function Dashboard() {
   const rc = d.receipts
   const receiptsTodo = (rc.unmatched ?? 0) + (rc.manual ?? 0) + (rc.failed ?? 0)
   const todos: ReactNode[] = []
+  if (checks.data?.errors) todos.push(<Todo key="checks" to="/checks" icon={ShieldAlert} tone="red"><b>{t('home_checks', { n: checks.data.errors })}</b></Todo>)
   if (inv.overdue_count) todos.push(<Todo key="over" to="/invoices?tab=overdue" icon={AlertTriangle} tone="red"><b>{t('home_overdue', { n: inv.overdue_count })}</b> · <Money value={inv.overdue_total} /></Todo>)
   if (d.to_review || d.unclassified) todos.push(
     <Todo key="rev" to="/review" icon={Sparkles}>
