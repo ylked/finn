@@ -37,11 +37,20 @@ export interface AccountCheck {
   waiting_count: number
 }
 
+export interface IntegrityIssue {
+  check: string
+  severity: 'error' | 'warning'
+  message: string
+  transaction_id?: number
+  account_id?: number
+}
+
 export interface BooksCheck {
   accounts: AccountCheck[]
   errors: number
   stale: number
   date: string
+  integrity: IntegrityIssue[]
 }
 
 export const useChecks = () => useQuery({ queryKey: ['checks'], queryFn: () => api.get<BooksCheck>('/api/reports/checks') })

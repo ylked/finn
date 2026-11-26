@@ -34,7 +34,7 @@ def unbalanced(db: Session, ledger_id: int) -> list[dict]:
     """Every entry has at least two lines and its lines sum to zero."""
     return [
         {"check": "unbalanced", "severity": "error", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} ({r['date']}): {r['n']} line(s), sum {r['s']}"}
+         "message": f"Écriture #{r['id']} ({r['date']}) déséquilibrée : {r['n']} ligne(s), somme {r['s']} / unbalanced entry"}
         for r in _rows(db, """
             SELECT t.id, t.date, count(jl.id) n, coalesce(sum(jl.amount), 0) s
             FROM transactions t LEFT JOIN journal_lines jl ON jl.transaction_id = t.id
@@ -47,7 +47,7 @@ def statement_link_mismatch(db: Session, ledger_id: int) -> list[dict]:
     """A line linked to a statement line is on that statement's account, for the same amount."""
     return [
         {"check": "statement_link_mismatch", "severity": "error", "transaction_id": r["tid"], "bank_entry_id": r["beid"],
-         "message": f"Entry #{r['tid']}: line {r['la']} on {r['lcode']} linked to statement line {r['ba']} of {r['bcode']} ({r['d']})"}
+         "message": f"Écriture #{r['tid']} : ligne {r['la']} sur {r['lcode']} liée à la ligne de relevé {r['ba']} de {r['bcode']} ({r['d']}) / statement link mismatch"}
         for r in _rows(db, """
             SELECT jl.transaction_id tid, be.id beid, jl.amount la, be.amount ba, la_.code lcode, ba_.code bcode, be.booking_date d
             FROM journal_lines jl JOIN bank_entries be ON be.id = jl.bank_entry_id
@@ -61,7 +61,7 @@ def unbooked_statement_lines(db: Session, ledger_id: int) -> list[dict]:
     """Every statement line is booked (zero lines excepted: they move nothing)."""
     return [
         {"check": "unbooked_statement_line", "severity": "warning", "bank_entry_id": r["id"], "account_id": r["account_id"],
-         "message": f"{r['code']} {r['d']} {r['amount']} «{r['descr']}» is on the statement but in no entry"}
+         "message": f"{r['code']} {r['d']} {r['amount']} «{r['descr']}» : sur le relevé mais dans aucune écriture / on the statement, in no entry"}
         for r in _rows(db, """
             SELECT be.id, be.account_id, a.code, be.booking_date d, be.amount, left(be.description, 60) descr
             FROM bank_entries be JOIN accounts a ON a.id = be.account_id
@@ -75,8 +75,9 @@ def statement_does_not_add_up(db: Session, ledger_id: int) -> list[dict]:
     """A statement file with balances: opening + its lines = closing. Otherwise lines were lost or misread."""
     return [
         {"check": "statement_does_not_add_up", "severity": "error", "batch_id": r["id"], "account_id": r["account_id"],
-         "message": f"{r['code']} file «{r['filename']}» {r['from_date']}–{r['to_date']}: opening {r['opening_balance']} "
-                    f"+ lines {r['s']} ≠ closing {r['closing_balance']} (off by {r['closing_balance'] - r['opening_balance'] - r['s']})"}
+         "message": f"{r['code']} fichier «{r['filename']}» {r['from_date']}–{r['to_date']} : solde initial {r['opening_balance']} "
+                    f"+ lignes {r['s']} ≠ solde final {r['closing_balance']} (écart {r['closing_balance'] - r['opening_balance'] - r['s']}) "
+                    "/ statement file does not add up"}
         for r in _rows(db, """
             SELECT b.id, b.account_id, a.code, b.filename, b.from_date, b.to_date, b.opening_balance, b.closing_balance,
                    coalesce((SELECT sum(amount) FROM bank_entries WHERE batch_id = b.id), 0) s
@@ -91,7 +92,7 @@ def duplicate_statement_lines(db: Session, ledger_id: int) -> list[dict]:
     """The same line (date, amount, text) imported from two different files of one account."""
     return [
         {"check": "duplicate_statement_line", "severity": "warning", "account_id": r["account_id"],
-         "message": f"{r['code']} {r['d']} {r['amount']} «{r['descr']}» appears in {r['files']} different files ({r['n']} times)"}
+         "message": f"{r['code']} {r['d']} {r['amount']} «{r['descr']}» : dans {r['files']} fichiers différents ({r['n']} fois) / in several files"}
         for r in _rows(db, """
             SELECT be.account_id, a.code, be.booking_date d, be.amount, left(be.description, 60) descr,
                    count(*) n, count(DISTINCT be.batch_id) files
@@ -107,7 +108,7 @@ def imported_entry_without_statement(db: Session, ledger_id: int) -> list[dict]:
     """An entry created by an import keeps at least one statement line (else it lost its reason to exist)."""
     return [
         {"check": "imported_entry_without_statement", "severity": "warning", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} {r['date']} «{r['description'][:60]}» came from an import but no statement line backs it"}
+         "message": f"Écriture #{r['id']} {r['date']} «{r['description'][:60]}» : créée par un import, plus aucune ligne de relevé / imported entry without its statement line"}
         for r in _rows(db, """
             SELECT t.id, t.date, t.description FROM transactions t
             WHERE t.ledger_id = :l AND t.source IN ('bank', 'import', 'csv', 'camt053')
@@ -121,7 +122,7 @@ def receipt_entry_without_receipt(db: Session, ledger_id: int) -> list[dict]:
     """An entry created from a receipt still has a document."""
     return [
         {"check": "receipt_entry_without_receipt", "severity": "warning", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} {r['date']} «{r['description'][:60]}» was created from a receipt that no longer exists"}
+         "message": f"Écriture #{r['id']} {r['date']} «{r['description'][:60]}» : créée depuis un justificatif qui n'existe plus / its receipt was deleted"}
         for r in _rows(db, """
             SELECT t.id, t.date, t.description FROM transactions t
             WHERE t.ledger_id = :l AND t.source = 'receipt'
@@ -136,8 +137,8 @@ def receipt_status(db: Session, ledger_id: int) -> list[dict]:
     """A receipt marked matched points to an entry or an invoice; one pointing to an entry is marked matched."""
     return [
         {"check": "receipt_status", "severity": "error", "receipt_id": r["id"],
-         "message": f"Receipt #{r['id']} «{r['filename'][:50]}» is «{r['status']}» but "
-                    + ("linked to entry #%s" % r["transaction_id"] if r["transaction_id"] else "linked to nothing")}
+         "message": f"Justificatif #{r['id']} «{r['filename'][:50]}» : statut «{r['status']}» mais "
+                    + ("lié à l'écriture #%s" % r["transaction_id"] if r["transaction_id"] else "lié à rien") + " / receipt status mismatch"}
         for r in _rows(db, """
             SELECT id, filename, status, transaction_id FROM receipts
             WHERE ledger_id = :l AND ((status = 'matched' AND transaction_id IS NULL AND invoice_id IS NULL)
@@ -164,7 +165,7 @@ def receipt_amount_differs(db: Session, ledger_id: int) -> list[dict]:
         if abs(abs(total) - r["tot"]) > Decimal("0.05"):
             out.append({"check": "receipt_amount_differs", "severity": "warning", "receipt_id": r["id"],
                         "transaction_id": r["transaction_id"],
-                        "message": f"Receipt #{r['id']} «{r['filename'][:40]}» says {total}, entry #{r['transaction_id']} is {r['tot']}"})
+                        "message": f"Justificatif #{r['id']} «{r['filename'][:40]}» : {total}, écriture #{r['transaction_id']} : {r['tot']} / amounts differ"})
     return out
 
 
@@ -173,7 +174,7 @@ def confirmed_on_suspense(db: Session, ledger_id: int) -> list[dict]:
     """A confirmed entry is fully classified: nothing left on the suspense account."""
     return [
         {"check": "confirmed_on_suspense", "severity": "error", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} {r['date']} «{r['description'][:60]}» is confirmed but {r['amount']} is still unclassified"}
+         "message": f"Écriture #{r['id']} {r['date']} «{r['description'][:60]}» : confirmée mais {r['amount']} encore à classer / confirmed but unclassified"}
         for r in _rows(db, """
             SELECT t.id, t.date, t.description, jl.amount FROM transactions t
             JOIN journal_lines jl ON jl.transaction_id = t.id JOIN accounts a ON a.id = jl.account_id
@@ -186,7 +187,7 @@ def lines_on_group_accounts(db: Session, ledger_id: int) -> list[dict]:
     """Group (heading) accounts hold no lines."""
     return [
         {"check": "line_on_group_account", "severity": "error", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} has a line on group account {r['code']}"}
+         "message": f"Écriture #{r['id']} : ligne sur le compte de regroupement {r['code']} / line on a group account"}
         for r in _rows(db, """
             SELECT DISTINCT t.id, a.code FROM transactions t JOIN journal_lines jl ON jl.transaction_id = t.id
             JOIN accounts a ON a.id = jl.account_id WHERE t.ledger_id = :l AND a.is_group""", l=ledger_id)
@@ -209,7 +210,7 @@ def opening_balance(db: Session, ledger_id: int) -> list[dict]:
         ob = (r["ob"] or Decimal(0)) * (1 if r["type"] in ("asset", "expense") else -1)
         if r["n"] > 1 or r["s"] != ob or (r["n"] and r["d"] != r["od"]):
             out.append({"check": "opening_balance", "severity": "error", "account_id": r["id"],
-                        "message": f"{r['code']}: opening balance {ob} on {r['od']}, opening entries {r['n']} totalling {r['s']} on {r['d']}"})
+                        "message": f"{r['code']} : solde initial {ob} au {r['od']}, mais {r['n']} écriture(s) d'ouverture de {r['s']} au {r['d']} / opening balance mismatch"})
     return out
 
 
@@ -218,8 +219,8 @@ def before_statements(db: Session, ledger_id: int) -> list[dict]:
     """On an account with statements, nothing is booked before its opening date (by statement date when linked)."""
     return [
         {"check": "before_opening", "severity": "warning", "transaction_id": r["id"],
-         "message": f"Entry #{r['id']} {r['date']} on {r['code']} is dated on or before the account opening ({r['opening_date']}); "
-                    "the opening balance is the balance at the end of that day, so it may be counted twice"}
+         "message": f"Écriture #{r['id']} du {r['date']} sur {r['code']} : au plus tard le jour du solde initial ({r['opening_date']}), "
+                    "qui est le solde en fin de journée : comptée deux fois ? / on or before the opening balance date"}
         for r in _rows(db, """
             SELECT t.id, coalesce(be.booking_date, t.date) date, a.code, a.opening_date FROM transactions t
             JOIN journal_lines jl ON jl.transaction_id = t.id JOIN accounts a ON a.id = jl.account_id
@@ -235,8 +236,9 @@ def invoice_links(db: Session, ledger_id: int) -> list[dict]:
     """A paid invoice has its payment entry; an invoice with a booking is not a draft."""
     return [
         {"check": "invoice_link", "severity": "error", "invoice_id": r["id"],
-         "message": f"Invoice #{r['id']} «{(r['issuer'] or '')[:40]}» is «{r['status']}» "
-                    + ("but has no booking" if r["transaction_id"] is None else f"but is booked as #{r['transaction_id']}")}
+         "message": f"Facture #{r['id']} «{(r['issuer'] or '')[:40]}» : statut «{r['status']}» "
+                    + ("sans écriture" if r["transaction_id"] is None else f"mais comptabilisée en #{r['transaction_id']}")
+                    + " / invoice status mismatch"}
         for r in _rows(db, """
             SELECT id, issuer, status, transaction_id FROM invoices
             WHERE ledger_id = :l AND ((status = 'paid' AND transaction_id IS NULL AND NOT EXISTS
