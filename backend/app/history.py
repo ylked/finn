@@ -240,6 +240,8 @@ def _after_rollback(session: Session) -> None:
 
 # ----------------------------------------------------------------------------- undo
 def can_undo(db: Session, ev: TransactionEvent) -> bool:
+    if (ev.after or ev.before or {}).get("source") == "opening":
+        return False  # opening balances are managed on the account
     if ev.action == "created":
         cur = _snap_db(db, ev.transaction_id)
         return cur is not None and _key(cur) == _key(ev.after) and not any(x["bank_entry_id"] for x in cur["lines"])
