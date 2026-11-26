@@ -158,3 +158,22 @@ def test_imported_files_are_kept(client, accounts):
     assert client.get(f"/api/imports/{batch}/entries").json()["has_file"] is True
     r = client.get(f"/api/imports/{batch}/file")
     assert r.status_code == 200 and r.content == CARD and "c.csv" in r.headers["content-disposition"]
+
+
+def test_every_row_of_a_file_is_accounted_for(client, accounts):
+    """rows read = imported + already known + zero + ignored (no date, no amount) + reported."""
+    import json
+
+    data = (b"Date;Text;Amount\n"
+            b"02.01.2026;Coffee;-4.50\n"
+            b"03.01.2026;Fee waived;0\n"
+            b"04.01.2026;Pending;\n"  # a date but no amount: reported
+            b";Total;\n"  # neither: ignored
+            b";Orphan;-9.00\n"  # an amount but no date: reported
+            b"05.01.2026;Book;-20.00\n")
+    m = {"delimiter": ";", "date_column": "Date", "date_format": "%d.%m.%Y", "description_columns": ["Text"],
+         "amount_mode": "single", "amount_column": "Amount"}
+    r = client.post("/api/imports", files={"files": ("a.csv", data)},
+                    data={"account_id": accounts["1020"]["id"], "mapping": json.dumps(m)}).json()["results"][0]
+    assert r["rows"] == 6 and r["new"] == 2 and r["zero"] == 1 and r["ignored"] == 1 and len(r["errors"]) == 2, r
+    assert r["rows"] == r["new"] + r["duplicates"] + r["zero"] + r["ignored"] + len(r["errors"])
