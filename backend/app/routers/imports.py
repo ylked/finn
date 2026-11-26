@@ -12,9 +12,10 @@ from ..auth import Ctx, ctx, writer
 from ..db import get_db
 from ..importers import camt053, csv_import
 from ..importers.service import DuplicateFile, import_entries, reconciliation, sha256
-from ..models import Account, BankEntry, CsvProfile, ImportBatch, JournalLine, Transaction
+from ..models import Account, BankEntry, CsvProfile, ImportBatch, Invoice, JournalLine, Transaction
 from ..schemas import BatchOut, CsvProfileIn, CsvProfileOut
 from ..worker import worker
+from .transactions import _refresh_invoices
 
 router = APIRouter(prefix="/api", tags=["imports"])
 
@@ -289,13 +290,22 @@ def delete_batch(batch_id: int, c: Ctx = Depends(writer), db: Session = Depends(
     entry_ids = set(db.scalars(select(BankEntry.id).where(BankEntry.batch_id == b.id)))
     lines = db.scalars(select(JournalLine).where(JournalLine.bank_entry_id.in_(entry_ids or {0}))).all()
     deleted = unlinked = 0
+    gone: set[int] = set()
+    invoices: set[int] = set()
     for ln in lines:
         tx = ln.transaction
+        if tx.id in gone:
+            continue
         others = [x for x in tx.lines if x.bank_entry_id and x.bank_entry_id not in entry_ids]
         if tx.source in ("bank", "csv") and not others:
             for r in tx.receipts:
                 r.transaction_id = None
                 r.status = "unmatched" if r.extracted else "manual"
+            invoices |= {x.invoice_id for x in tx.lines if x.invoice_id}
+            for inv in db.scalars(select(Invoice).where(Invoice.transaction_id == tx.id)):
+                inv.transaction_id = None
+                invoices.add(inv.id)
+            gone.add(tx.id)
             db.delete(tx)
             deleted += 1
         else:
@@ -304,6 +314,7 @@ def delete_batch(batch_id: int, c: Ctx = Depends(writer), db: Session = Depends(
     db.flush()
     db.delete(b)
     db.flush()
+    _refresh_invoices(db, invoices)
     # an opening balance from a now-missing statement stays; the user can edit it on the account
     db.commit()
     return {"deleted_transactions": deleted, "unlinked": unlinked}

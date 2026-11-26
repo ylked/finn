@@ -73,8 +73,12 @@ def test_manual_match_unmatch_and_history_undo(client, accounts):
     assert h3[0]["can_undo"] and h3[0]["actor"] == "user"
     client.post(f"/api/history/{h3[0]['id']}/undo")
     assert client.get(f"/api/transactions/{typed['id']}").json()["description"] == "typed"
+    # the rename had matched the statement line again (merging its entry away): the undo gives it back
+    back = client.get(f"/api/transactions/{r2['transaction_id']}")
+    assert back.status_code == 200 and any(ln["bank_entry_id"] == cand["entry_id"] for ln in back.json()["lines"])
     # the ledger-wide audit trail
-    assert client.get("/api/history").json()[0]["transaction_id"] == typed["id"]
+    latest = {e["transaction_id"] for e in client.get("/api/history").json()[:2]}
+    assert latest == {typed["id"], r2["transaction_id"]}
 
 
 def test_closed_period_is_locked(client, accounts):

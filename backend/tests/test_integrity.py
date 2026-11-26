@@ -1,0 +1,115 @@
+"""The integrity checks themselves, and a full life cycle that must keep the books consistent at every step."""
+
+import json
+
+from sqlalchemy import text
+
+from app import integrity
+from app.db import SessionLocal
+
+from .test_accounting import camt_files
+
+
+def _issues(strict: bool = True) -> list[str]:
+    with SessionLocal() as db:
+        lids = [x for (x,) in db.execute(text("SELECT id FROM ledgers"))]
+        return [f"{i['check']}: {i['message']}" for lid in lids for i in integrity.run(db, lid)
+                if i["severity"] == "error" or (strict and i["check"] in integrity.SUSPICIOUS)]
+
+
+def _checks_on_corrupted(sql: str, **params) -> set[str]:
+    """Break the data inside a transaction, run the checks, roll back."""
+    with SessionLocal() as db:
+        for part in sql.split("; "):
+            db.execute(text(part), {k: v for k, v in params.items() if f":{k}" in part})
+        lid = db.execute(text("SELECT id FROM ledgers LIMIT 1")).scalar()
+        found = {i["check"] for i in integrity.run(db, lid)}
+        db.rollback()
+    return found
+
+
+def _import(client, accounts):
+    bank = accounts["1020"]["id"]
+    client.patch(f"/api/accounts/{bank}", json={"iban": "CH690027427423101840J"})
+    r = client.post("/api/imports", files=camt_files()).json()
+    assert all(x["status"] == "ok" for x in r["results"]), r
+    return bank
+
+
+def _imported(client, bank):
+    items = client.get("/api/transactions", params={"source": "imported", "account_id": bank, "limit": 500}).json()["items"]
+    return sorted(items, key=lambda t: (t["date"], t["id"]))
+
+
+def test_each_check_catches_its_problem(client, accounts):
+    _import(client, accounts)
+    assert _issues() == []
+    with SessionLocal() as db:
+        line = db.execute(text("SELECT id, transaction_id, bank_entry_id FROM journal_lines WHERE bank_entry_id IS NOT NULL LIMIT 1")).one()
+        batch = db.execute(text("SELECT id FROM import_batches WHERE closing_balance IS NOT NULL LIMIT 1")).scalar()
+    assert "unbalanced" in _checks_on_corrupted("UPDATE journal_lines SET amount = amount + 1 WHERE id = :i", i=line.id)
+    assert "statement_link_mismatch" in _checks_on_corrupted("UPDATE bank_entries SET amount = amount - 1 WHERE id = :i", i=line.bank_entry_id)
+    found = _checks_on_corrupted("UPDATE journal_lines SET bank_entry_id = NULL WHERE id = :i", i=line.id)
+    assert {"unbooked_statement_line", "imported_entry_without_statement"} <= found
+    assert "statement_does_not_add_up" in _checks_on_corrupted("UPDATE import_batches SET closing_balance = closing_balance + 5 WHERE id = :i", i=batch)
+    assert "confirmed_on_suspense" in _checks_on_corrupted(
+        "UPDATE transactions SET state = 'confirmed' WHERE id IN (SELECT jl.transaction_id FROM journal_lines jl "
+        "JOIN accounts a ON a.id = jl.account_id WHERE a.kind = 'suspense')")
+    assert "receipt_entry_without_receipt" in _checks_on_corrupted(
+        "UPDATE journal_lines SET bank_entry_id = NULL WHERE transaction_id = :t; "
+        "UPDATE transactions SET source = 'receipt' WHERE id = :t", t=line.transaction_id)
+    assert "opening_balance" in _checks_on_corrupted("UPDATE accounts SET opening_balance = opening_balance + 1 WHERE opening_balance IS NOT NULL")
+
+
+def test_life_cycle_keeps_the_books_consistent(client, accounts):
+    """Import, match by hand, unmatch, undo, delete and restore, receipts, delete the import, import again."""
+    bank = _import(client, accounts)
+    first = _imported(client, bank)[0]
+    bl = next(ln for ln in first["lines"] if ln["account_id"] == bank)
+    step = lambda name: (lambda found: found == [] or (_ for _ in ()).throw(AssertionError(f"after {name}: {found}")))(_issues())  # noqa: E731
+
+    # an entry typed by hand for the same movement, matched with the statement line
+    typed = client.post("/api/transactions", json={"date": first["date"], "description": "typed", "lines": [
+        {"account_id": bank, "amount": bl["amount"]}, {"account_id": accounts["4100"]["id"], "amount": str(-float(bl["amount"]))}]}).json()
+    tl = next(ln for ln in typed["lines"] if ln["account_id"] == bank)
+    assert client.post(f"/api/bank-entries/{bl['bank_entry_id']}/link/{tl['id']}").status_code == 200
+    step("manual match")
+
+    # undo the match: the merged entry comes back with its statement line
+    ev = next(e for e in client.get(f"/api/transactions/{typed['id']}/history").json() if e["can_undo"])
+    assert client.post(f"/api/history/{ev['id']}/undo").status_code == 200
+    step("undo of the match")
+
+    # unmatch from the statement side
+    again = client.get(f"/api/transactions/{typed['id']}").json()
+    if any(ln["bank_entry_id"] for ln in again["lines"]):
+        client.post("/api/reconcile/unmatch", json={"entry_id": bl["bank_entry_id"]})
+    step("unmatch")
+
+    # delete the typed entry, then undo the deletion
+    assert client.delete(f"/api/transactions/{typed['id']}").status_code == 200
+    step("delete")
+    ev = next(e for e in client.get(f"/api/transactions/{typed['id']}/history").json() if e["action"] == "deleted")
+    assert client.post(f"/api/history/{ev['id']}/undo").status_code == 200
+    step("undo of the delete")
+
+    # a receipt that creates its own entry, then is deleted
+    jpg = b"\xff\xd8\xff\xe0" + b"9" * 100
+    r = client.post("/api/receipts", files={"files": ("k.jpg", jpg, "image/jpeg")}).json()[0]
+    client.patch(f"/api/receipts/{r['id']}", json={"merchant": "Kiosk", "date": "2026-01-20", "total": "3.20", "currency": "CHF"})
+    assert client.post(f"/api/receipts/{r['id']}/transaction", json={"payment_account_id": accounts["1000"]["id"] if "1000" in accounts else bank}).status_code == 200
+    client.delete(f"/api/receipts/{r['id']}")
+    step("receipt created then deleted")
+
+    # an imported entry with a receipt attached, its statement file deleted, then imported again
+    imp = _imported(client, bank)[-1]
+    r = client.post("/api/receipts", files={"files": ("s.jpg", jpg + b"1", "image/jpeg")}).json()[0]
+    client.post(f"/api/receipts/{r['id']}/link", json={"transaction_id": imp["id"]})
+    batches = client.get("/api/imports").json()
+    for b in batches:
+        assert client.delete(f"/api/imports/{b['id']}").status_code == 200
+    step("imports deleted")
+    assert client.get(f"/api/receipts/{r['id']}").json()["transaction_id"] is None
+    _import(client, accounts)
+    step("imported again")
+    assert json.dumps(_issues(strict=False)) == "[]"

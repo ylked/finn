@@ -116,3 +116,15 @@ def test_reimport_adds_only_rows_missed_before(client, accounts, monkeypatch):
     r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
     assert r.json()["results"][0]["status"] == "duplicate"
     assert len(client.get("/api/imports").json()) == 1
+
+
+def test_row_with_amount_but_no_date_is_reported_not_dropped():
+    data = (b"Date;Texte;Debit;Credit\n"
+            b"18.11.2026;SHOP;15.63;\n"
+            b";MYSTERY;;500.00\n"
+            b";Total;15.63;500.00\n"  # a summary line is reported too: better a false alarm than a silent loss
+            b";;;\n")
+    m = CsvMapping(**{**CARD_MAP, "date_column": "Date"})
+    entries, errors = parse(data, m, "CHF")
+    assert len(entries) == 1
+    assert len(errors) == 2 and all("no date" in e for e in errors)
