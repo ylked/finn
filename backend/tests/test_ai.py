@@ -79,6 +79,25 @@ def test_person_account_needs_the_name(client, accounts, monkeypatch):
         assert t0.state == "unclassified" and "name not in the transaction" in t0.ai_reason
         assert classify_with_ai(db, db.get(Transaction, ids[1])) is True
         assert any(ln.account_id == person["id"] for ln in db.get(Transaction, ids[1]).lines)
+        # the user's own surname is not a relative's name
+        sister = client.post("/api/accounts/persons", json={"name": "Lea Martin", "owed_to_me": True}).json()
+        led.settings = {**(led.settings or {}), "owner_names": ["Martin Noah"]}
+        monkeypatch.setattr(classify, "chat_json", lambda model, messages: {
+            "account_code": sister["code"], "confidence": 0.9, "reason": "nom Martin"})
+        pay = create_transaction(db, led.id, dt.date(2026, 3, 2), "Salaire ACME Martin Noah",
+                                 [LineIn(bank, Decimal("2000.80")), LineIn(susp, Decimal("-2000.80"))], source="manual", state="unclassified")
+        db.flush()
+        assert classify_with_ai(db, pay) is False
+        # a document matched to incoming money is attached, without re-categorising it
+        from app.ai.receipts import apply_receipt_to_transaction
+        from app.models import Receipt
+        r = Receipt(ledger_id=led.id, filename="payslip.pdf", storage_path="/dev/null", mime_type="application/pdf",
+                    sha256="x", status="unmatched", kind="receipt",
+                    extracted={"total": "2000.80", "splits": [{"account_code": sister["code"], "amount": "2000.80"}]})
+        db.add(r)
+        db.flush()
+        assert apply_receipt_to_transaction(db, r, pay) is False
+        assert r.transaction_id == pay.id and all(ln.account_id != sister["id"] for ln in pay.lines)
         db.rollback()
     from app.ai.classify import fold
     assert fold("Zoé Müller") == "zoe mueller"
