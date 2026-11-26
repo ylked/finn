@@ -112,6 +112,13 @@ def _attach(ln: JournalLine, be: BankEntry) -> None:
         ln.orig_amount, ln.orig_currency = be.orig_amount, be.orig_currency
 
 
+def holder(db: Session, be: BankEntry) -> JournalLine | None:
+    """The journal line a statement line backs, read from the database (the ``be.line`` relationship
+    may be stale within a session that just changed links)."""
+    db.flush()
+    return db.scalar(select(JournalLine).where(JournalLine.bank_entry_id == be.id))
+
+
 def standalone(tx: Transaction) -> bool:
     """An entry created from a single statement line (a link can absorb it)."""
     return tx.source in ("bank", "csv") and sum(1 for x in tx.lines if x.bank_entry_id) == 1
@@ -123,7 +130,7 @@ def book_line(db: Session, ledger: Ledger, be: BankEntry, user_id: int | None, *
     in date) or give it its own entry to classify. Returns (how, entry)."""
     from ..merchants import Matcher
 
-    if be.line is not None:
+    if holder(db, be) is not None:
         raise Conflict("Statement line already booked")
     account = db.get(Account, be.account_id)
     if allow_match and get_setting(ledger, "auto_match", True):
@@ -175,15 +182,15 @@ def link(db: Session, ledger: Ledger, be: BankEntry, ln: JournalLine) -> Transac
     if ln.bank_entry_id or ln.account_id != be.account_id or ln.amount != be.amount:
         raise AccountingError("Line must be on the same account, same amount, and not reconciled yet")
     tx = ln.transaction
-    old = be.line.transaction if be.line is not None else None
+    current = holder(db, be)
+    old = current.transaction if current is not None else None
     if old is not None:
         if old.id == tx.id or not standalone(old):
             raise Conflict("Entry is already reconciled with another transaction")
         if any(x.invoice_id for x in old.lines) or db.scalar(select(Invoice.id).where(Invoice.transaction_id == old.id)):
             raise Conflict("The statement line's entry is linked to an invoice; unlink it first")
-        be.line.bank_entry_id = None
+        current.bank_entry_id = None
         db.flush()
-        db.refresh(be, ["line"])
     _attach(ln, be)
     db.flush()
     if old is not None:
@@ -193,15 +200,15 @@ def link(db: Session, ledger: Ledger, be: BankEntry, ln: JournalLine) -> Transac
 
 def unlink(db: Session, ledger: Ledger, be: BankEntry) -> Transaction:
     """Detach a statement line from the entry it was matched to; it gets its own entry (to classify)."""
-    if be.ledger_id != ledger.id or be.line is None:
+    current = holder(db, be) if be.ledger_id == ledger.id else None
+    if current is None:
         raise NotFound("Statement line not matched")
-    tx = be.line.transaction
+    tx = current.transaction
     if standalone(tx):
         raise Conflict("Cette écriture a été créée depuis cette ligne : rien à délier / created from this line")
     mark(db, tx, None, "Ligne de relevé déliée / statement line unlinked")
-    be.line.bank_entry_id = None
+    current.bank_entry_id = None
     db.flush()
-    db.refresh(be, ["line"])
     _, new_tx = book_line(db, ledger, be, db.info.get("user_id"), allow_match=False)
     return new_tx
 
