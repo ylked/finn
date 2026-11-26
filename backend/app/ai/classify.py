@@ -283,6 +283,9 @@ def _names_person(tx: Transaction, person: Account) -> bool:
     be = next((ln.bank_entry for ln in tx.lines if ln.bank_entry), None)
     words = tokens(*map(fold, (be.description, be.counterparty, be.remittance_info) if be else (tx.description,)))
     names = {w for w in tokens(fold(person.name), fold(person.keywords)) if len(w) >= 3}
+    # the user's own names say nothing (a relative sharing the surname, a payslip in the user's name)
+    owners = (object_session(tx).get(Ledger, tx.ledger_id).settings or {}).get("owner_names", [])
+    names -= tokens(*map(fold, owners))
     return bool(words & names)
 
 

@@ -184,6 +184,10 @@ def apply_receipt_to_transaction(db: Session, receipt: Receipt, tx: Transaction,
         return False
     pay = pay_lines[0]
     total = -pay.amount  # positive for a purchase
+    if total < 0:
+        # money in (payslip, refund, reimbursement): the document is attached, the categories are not touched —
+        # a receipt reader spreads amounts over expense categories, which says nothing about income
+        return False
     split_total = sum(Decimal(s["amount"]) for s in splits)
     if abs(split_total) != abs(total):
         return False
