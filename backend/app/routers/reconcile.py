@@ -2,7 +2,7 @@
 the account register with running balances, closing reconciled periods, and entry history / undo.
 
 Dates: statement lines are dated by their booking date, entries by their own date (as in
-``importers.service.reconciliation``); a statement line and its entry may differ by a few days.
+``checks.reconciliation``); a statement line and its entry may differ by a few days.
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..accounting import get_setting
 from ..auth import Ctx, ctx, writer
-from ..checks import _gaps
+from ..books import statement
+from ..books.statement import kept_file, standalone as _standalone
+from ..checks import _gaps, reconciliation
 from ..db import get_db
-from ..history import can_undo, mark, undo
-from .imports import kept_file
-from ..importers.service import reconciliation
+from ..history import can_undo, undo
 from ..models import Account, BankEntry, ImportBatch, JournalLine, Transaction, TransactionEvent
 
 router = APIRouter(prefix="/api", tags=["reconcile"])
@@ -55,10 +55,6 @@ def _tx_brief(tx: Transaction, acc_id: int) -> dict:
         "accounts": [f"{x.account.code} {x.account.name}" for x in tx.lines if x.account_id != acc_id],
         "receipts": len(tx.receipts),
     }
-
-
-def _standalone(tx: Transaction) -> bool:
-    return tx.source in ("bank", "csv") and sum(1 for x in tx.lines if x.bank_entry_id) == 1
 
 
 def _batches(db: Session, acc: Account) -> list[ImportBatch]:
@@ -273,19 +269,12 @@ class Unmatch(BaseModel):
 @router.post("/reconcile/unmatch")
 def unmatch(body: Unmatch, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Detach a statement line from the entry it was matched to; it gets its own entry (to classify)."""
-    from ..importers.service import book_entry
     from ..worker import worker
 
     be = db.get(BankEntry, body.entry_id)
-    if be is None or be.ledger_id != c.ledger.id or be.line is None:
+    if be is None or be.ledger_id != c.ledger.id:
         raise HTTPException(404, "Statement line not matched")
-    tx = be.line.transaction
-    if _standalone(tx):
-        raise HTTPException(409, "Cette écriture a été créée depuis cette ligne : rien à délier / created from this line")
-    mark(db, tx, None, "Ligne de relevé déliée / statement line unlinked")
-    be.line.bank_entry_id = None
-    db.flush()
-    _, new_tx = book_entry(db, c.ledger, db.get(Account, be.account_id), be, c.user.id, allow_match=False)
+    new_tx = statement.unlink(db, c.ledger, be)
     db.commit()
     worker.wake()
     return {"transaction_id": new_tx.id}

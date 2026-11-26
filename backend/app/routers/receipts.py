@@ -11,13 +11,13 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..accounting import AccountingError, LineIn, create_transaction, get_setting, q, suspense_account
-from ..ai.receipts import apply_receipt_to_transaction
+from ..accounting import get_setting
 from ..auth import Ctx, ctx, writer
+from ..books import documents
 from ..config import get_settings
 from ..db import get_db
 from ..matching import receipt_candidates
-from ..models import Account, Invoice, Receipt
+from ..models import Receipt
 from ..schemas import ReceiptOut
 from ..worker import worker
 from .transactions import _load, to_out
@@ -115,8 +115,7 @@ async def upload(
         r.payment_account_id = payment_account_id
         if tx is not None:
             # attached by hand to an entry: nothing to match (and an invoice / payment proof has no splits)
-            r.transaction_id = tx.id
-            r.status = "matched"
+            documents.attach(db, r, tx, apply_splits=False)
         out.append(r)
     db.commit()
     worker.wake()
@@ -187,11 +186,7 @@ class LinkIn(BaseModel):
 @router.post("/{rid}/link", response_model=ReceiptOut)
 def link(rid: int, body: LinkIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     r = _get(db, c, rid)
-    tx = _load(db, c, body.transaction_id)
-    if body.apply_splits:
-        apply_receipt_to_transaction(db, r, tx)
-    else:
-        r.transaction_id, r.status = tx.id, "matched"
+    documents.attach(db, r, _load(db, c, body.transaction_id), apply_splits=body.apply_splits)
     db.commit()
     return r
 
@@ -199,8 +194,7 @@ def link(rid: int, body: LinkIn, c: Ctx = Depends(writer), db: Session = Depends
 @router.post("/{rid}/unlink", response_model=ReceiptOut)
 def unlink(rid: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     r = _get(db, c, rid)
-    r.transaction_id = None
-    r.status = "unmatched" if r.extracted else "manual"
+    documents.detach(db, r)
     db.commit()
     return r
 
@@ -246,39 +240,7 @@ class CreateTxIn(BaseModel):
 @router.post("/{rid}/transaction")
 def create_tx(rid: int, body: CreateTxIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Book a receipt as an expected expense. It will reconcile with the bank line on import."""
-    r = _get(db, c, rid)
-    ex = r.extracted or {}
-    if not ex.get("total"):
-        raise HTTPException(422, "Receipt total unknown; edit the receipt first")
-    pay = db.get(Account, body.payment_account_id)
-    if pay is None or pay.ledger_id != c.ledger.id or pay.is_group:
-        raise HTTPException(422, "Invalid payment account")
-    total = q(ex["total"])
-    lines = [LineIn(pay.id, -total)]
-    if body.splits:
-        for s_ in body.splits:
-            lines.append(LineIn(int(s_["account_id"]), q(s_["amount"]), s_.get("memo")))
-    elif ex.get("splits"):
-        codes = {s_["account_code"]: s_ for s_ in ex["splits"]}
-        accs = db.scalars(select(Account).where(Account.ledger_id == c.ledger.id, Account.code.in_(codes))).all()
-        for a in accs:
-            lines.append(LineIn(a.id, q(codes[a.code]["amount"]), codes[a.code].get("label")))
-    if len(lines) < 2:
-        lines.append(LineIn(suspense_account(db, c.ledger.id).id, total))
-    try:
-        date = dt.date.fromisoformat(str(ex.get("date"))[:10])
-    except ValueError:
-        date = dt.date.today()
-    try:
-        tx = create_transaction(
-            db, c.ledger.id, date, str(ex.get("merchant") or r.filename), lines,
-            source="receipt", state="confirmed", counterparty=ex.get("merchant"), user_id=c.user.id,
-        )
-    except AccountingError as e:
-        raise HTTPException(422, str(e)) from e
-    if any(db.get(Account, ln.account_id).kind == "suspense" for ln in lines):
-        tx.state = "unclassified"
-    r.transaction_id, r.status = tx.id, "matched"
+    tx = documents.create_entry(db, c.ledger, _get(db, c, rid), body.payment_account_id, body.splits, c.user.id)
     db.commit()
     return to_out(_load(db, c, tx.id))
 
@@ -287,30 +249,7 @@ def create_tx(rid: int, body: CreateTxIn, c: Ctx = Depends(writer), db: Session 
 def delete(rid: int, keep_entry: bool = False, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Delete a document. The entry it created by itself (no statement line, no other document, no
     invoice) goes with it, unless ``keep_entry``: otherwise it would stay behind with nothing to justify it."""
-    r = _get(db, c, rid)
-    tx = r.transaction
-    orphan = (
-        not keep_entry and tx is not None and tx.source == "receipt"
-        and not any(ln.bank_entry_id or ln.invoice_id for ln in tx.lines)
-        and all(o.id == r.id for o in tx.receipts)
-        and not db.scalar(select(Invoice.id).where(Invoice.transaction_id == tx.id))
-    )
-    path = r.storage_path
-    db.delete(r)
-    db.flush()
-    deleted = None
-    if orphan:
-        from ..history import mark
-
-        db.expire(tx, ["receipts"])
-        mark(db, tx, None, f"Justificatif supprimé / document deleted: {r.filename}")
-        deleted = tx.id
-        db.delete(tx)
+    deleted, path = documents.delete(db, _get(db, c, rid), keep_entry=keep_entry)
     db.commit()
-    try:
-        Path(path).unlink(missing_ok=True)
-    except OSError:
-        pass
+    documents.remove_file(path)
     return {"ok": True, "deleted_transaction": deleted}
-
-

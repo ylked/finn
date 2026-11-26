@@ -15,7 +15,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..accounting import PAYMENT_KINDS, AccountingError, LineIn, get_setting, q, set_lines
+from ..accounting import get_setting, q
 from ..config import get_settings
 from ..matching import receipt_candidates
 from ..models import Account, Ledger, Receipt, Transaction
@@ -172,48 +172,9 @@ def extract_invoice(db: Session, receipt: Receipt) -> dict:
 
 
 def apply_receipt_to_transaction(db: Session, receipt: Receipt, tx: Transaction, *, force: bool = False) -> bool:
-    """Attach receipt and, if the transaction is not confirmed yet, apply the receipt's splits
-    (ventilation) on the non-payment side. Returns True if lines were changed."""
-    receipt.transaction_id = tx.id
-    receipt.status = "matched"
-    splits = (receipt.extracted or {}).get("splits") or []
-    if not splits or (tx.state == "confirmed" and not force):
-        return False
-    pay_lines = [ln for ln in tx.lines if ln.account.kind in PAYMENT_KINDS or ln.bank_entry_id]
-    if len(pay_lines) != 1:
-        return False
-    pay = pay_lines[0]
-    total = -pay.amount  # positive for a purchase
-    if total < 0:
-        # money in (payslip, refund, reimbursement): the document is attached, the categories are not touched —
-        # a receipt reader spreads amounts over expense categories, which says nothing about income
-        return False
-    split_total = sum(Decimal(s["amount"]) for s in splits)
-    if abs(split_total) != abs(total):
-        return False
-    sign = 1 if total > 0 else -1
-    codes = {s["account_code"] for s in splits}
-    accs = {a.code: a for a in db.scalars(
-        select(Account).where(Account.ledger_id == tx.ledger_id, Account.code.in_(codes)))}
-    from ..history import mark
+    from ..books.documents import attach
 
-    mark(db, tx, "receipt" if not force else None, f"Justificatif / receipt: {(receipt.extracted or {}).get('merchant') or receipt.filename}")
-    lines = [LineIn(pay.account_id, pay.amount, pay.memo, pay.orig_amount, pay.orig_currency, pay.bank_entry_id)]
-    for s in splits:
-        acc = accs.get(s["account_code"])
-        if acc is None:
-            return False
-        lines.append(LineIn(acc.id, sign * abs(Decimal(s["amount"])), s.get("label") or None))
-    try:
-        set_lines(db, tx, lines)
-    except AccountingError:
-        return False
-    tx.state = "auto" if not force else tx.state
-    merchant = (receipt.extracted or {}).get("merchant")
-    tx.ai_reason = f"Reçu / receipt: {merchant or receipt.filename}"
-    if merchant and not tx.counterparty:
-        tx.counterparty = str(merchant)[:255]
-    return True
+    return attach(db, receipt, tx, force=force)
 
 
 def try_match(db: Session, receipt: Receipt) -> Transaction | None:

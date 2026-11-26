@@ -149,7 +149,7 @@ def test_imported_files_are_kept(client, accounts):
     from pathlib import Path
 
     from app.config import get_settings
-    from app.importers.service import sha256
+    from app.books.statement import sha256
 
     client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": accounts["2051"]["id"], "mapping": json.dumps(CARD_MAP)})
     kept = Path(get_settings().upload_dir) / "1" / "imports" / (sha256(CARD) + ".csv")

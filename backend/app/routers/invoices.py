@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import invoices as svc
+from ..books import documents, entries
+from ..books import invoices as svc
 from ..accounting import AccountingError, q
 from ..auth import Ctx, ctx, writer
 from ..config import get_settings
@@ -337,16 +337,19 @@ def delete(iid: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
             svc.unlink_payment(db, c.ledger, inv, tx)
     if inv.transaction_id:
         tx = _load(db, c, inv.transaction_id, lock=True)
-        for r in tx.receipts:
-            r.transaction_id = None
-        db.delete(tx)
+        for ln in tx.lines:
+            if ln.invoice_id == inv.id:
+                ln.invoice_id = None
+        inv.transaction_id, inv.transaction = None, None
+        db.flush()
+        if tx.source == "invoice" and not any(ln.bank_entry_id for ln in tx.lines):
+            entries.delete(db, tx, note=f"Facture supprimée / invoice deleted: {inv.issuer or inv.id}")
+    paths = [d.storage_path for d in inv.documents]
     for d in inv.documents:
-        try:
-            Path(d.storage_path).unlink(missing_ok=True)
-        except OSError:
-            pass
         db.delete(d)
     db.flush()
     db.delete(inv)
     db.commit()
+    for p in paths:
+        documents.remove_file(p)
     return {"ok": True}

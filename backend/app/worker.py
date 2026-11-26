@@ -134,7 +134,7 @@ def _receipt_one(rid: int) -> None:
 
 def _read_invoice(db, r: Receipt) -> None:
     """An invoice document: fill the invoice from it and book the debt."""
-    from .invoices import apply_extraction
+    from .books.invoices import apply_extraction
     from .models import Invoice, Ledger
 
     data = extract_invoice(db, r)

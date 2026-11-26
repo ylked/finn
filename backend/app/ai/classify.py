@@ -21,7 +21,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
-from ..accounting import PAYMENT_KINDS, get_setting
+from ..accounting import get_setting
 from ..config import get_settings
 from ..models import Account, ClassificationRule, JournalLine, Ledger, Transaction
 from .client import AIError, chat_json
@@ -39,33 +39,16 @@ def tx_text(tx: Transaction) -> str:
 
 def split_lines(tx: Transaction) -> tuple[JournalLine | None, list[JournalLine]]:
     """Return (source line i.e. the bank/card side, suspense lines)."""
-    source = next((ln for ln in tx.lines if ln.bank_entry_id is not None), None)
-    if source is None:
-        source = next((ln for ln in tx.lines if ln.account.kind in PAYMENT_KINDS), None)
-    suspense = [ln for ln in tx.lines if ln.account.kind == "suspense"]
-    return source, suspense
+    from ..books.entries import counter_and_suspense
+
+    return counter_and_suspense(tx)
 
 
 def apply_target(tx: Transaction, account: Account, state: str, reason: str, confidence: float | None) -> bool:
-    _, suspense = split_lines(tx)
-    if len(suspense) != 1:
-        return False
-    db = object_session(tx)
-    if db is not None:
-        from ..history import mark
+    from ..books.entries import classify
 
-        actor = "ai" if reason.startswith("IA") else "rule"
-        mark(db, tx, actor, reason[:300])
-    suspense[0].account_id = account.id
-    suspense[0].account = account
-    tx.state = state
-    tx.ai_reason = reason[:2000]
-    tx.ai_confidence = confidence
-    from ..matching import merge_mirror
-
-    if db is not None:
-        merge_mirror(db, tx)
-    return True
+    actor = "ai" if reason.startswith("IA") else "rule"
+    return classify(object_session(tx), tx, account, state=state, reason=reason, confidence=confidence, actor=actor)
 
 
 _UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})

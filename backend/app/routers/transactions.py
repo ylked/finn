@@ -6,15 +6,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
-from .. import accounting as acc_svc
-from ..accounting import AccountingError, LineIn
-from ..ai.classify import apply_rules_to_unclassified, split_lines
+from ..accounting import LineIn
+from ..ai.classify import apply_rules_to_unclassified
 from ..auth import Ctx, ctx, writer
+from ..books import entries, statement
+from ..books.errors import NotFound
 from ..db import get_db
-from ..importers.service import book_entry
-from ..matching import merge_mirror
-from ..merchants import Matcher, brief
-from ..models import Account, BankEntry, ClassificationRule, ImportBatch, Invoice, JournalLine, Transaction
+from ..merchants import brief
+from ..models import Account, BankEntry, ClassificationRule, ImportBatch, JournalLine, Transaction
 from ..schemas import (
     BankEntryOut,
     InvoiceBrief,
@@ -33,18 +32,7 @@ router = APIRouter(prefix="/api", tags=["transactions"])
 
 
 def _load(db: Session, c: Ctx, tx_id: int, lock: bool = False) -> Transaction:
-    q = (
-        select(Transaction)
-        .options(selectinload(Transaction.lines).selectinload(JournalLine.account), selectinload(Transaction.receipts),
-                 selectinload(Transaction.merchant))
-        .where(Transaction.id == tx_id, Transaction.ledger_id == c.ledger.id)
-    )
-    if lock:
-        q = q.with_for_update(of=Transaction)
-    tx = db.scalar(q)
-    if tx is None:
-        raise HTTPException(404, "Transaction not found")
-    return tx
+    return entries.load(db, c.ledger.id, tx_id, lock=lock)
 
 
 def statement_accounts(db: Session, ledger_id: int) -> set[int]:
@@ -223,24 +211,8 @@ def _lines(body: TransactionIn) -> list[LineIn]:
 
 @router.post("/transactions", response_model=TransactionDetail)
 def create(body: TransactionIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
-    if any(ln.bank_entry_id for ln in body.lines):
-        raise HTTPException(422, "Bank links are created by imports only")
-    try:
-        tx = acc_svc.create_transaction(
-            db,
-            c.ledger.id,
-            body.date,
-            body.description,
-            _lines(body),
-            source="manual",
-            state="confirmed",
-            counterparty=body.counterparty,
-            notes=body.notes,
-            user_id=c.user.id,
-        )
-    except AccountingError as e:
-        raise HTTPException(422, str(e)) from e
-    Matcher(db, c.ledger).detect(tx)
+    tx = entries.create(db, c.ledger, date=body.date, description=body.description, lines=_lines(body),
+                        counterparty=body.counterparty, notes=body.notes, user_id=c.user.id)
     db.commit()
     return to_out(_load(db, c, tx.id), TransactionDetail)
 
@@ -248,60 +220,15 @@ def create(body: TransactionIn, c: Ctx = Depends(writer), db: Session = Depends(
 @router.put("/transactions/{tx_id}", response_model=TransactionDetail)
 def update(tx_id: int, body: TransactionIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     tx = _load(db, c, tx_id, lock=True)
-    if tx.source == "opening":
-        raise HTTPException(409, "Edit opening balances from the account settings")
-    # statement-backed lines are immutable: same account, same amount, still present
-    linked = {ln.bank_entry_id: ln for ln in tx.lines if ln.bank_entry_id}
-    incoming = {ln.bank_entry_id: ln for ln in body.lines if ln.bank_entry_id}
-    if set(incoming) != set(linked):
-        raise HTTPException(422, "Lines coming from a bank statement cannot be removed or added")
-    for be_id, ln in linked.items():
-        new = incoming[be_id]
-        if new.account_id != ln.account_id or acc_svc.q(new.amount) != ln.amount:
-            raise HTTPException(422, "Account and amount of statement lines cannot be changed")
-    invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id}
-    try:
-        acc_svc.set_lines(db, tx, _lines(body))
-    except AccountingError as e:
-        raise HTTPException(422, str(e)) from e
-    _refresh_invoices(db, invoices)
-    db.flush()
-    db.refresh(tx, ["lines"])
-    merge_mirror(db, tx)
-    text_changed = (tx.description, tx.counterparty) != (body.description, body.counterparty)
-    tx.date = body.date
-    tx.description = body.description
-    tx.counterparty = body.counterparty
-    tx.notes = body.notes
-    if text_changed or tx.merchant_id is None:
-        db.flush()
-        db.refresh(tx, ["lines"])
-        Matcher(db, c.ledger).detect(tx)
-    suspense_ids = set(
-        db.scalars(select(Account.id).where(Account.ledger_id == c.ledger.id, Account.kind == "suspense"))
-    )
-    if any(ln.account_id in suspense_ids for ln in body.lines):
-        tx.state = "unclassified"
-    else:
-        tx.state = "confirmed" if body.confirm else "auto"
-    if tx.ai_status == "pending":
-        tx.ai_status = "done"
+    entries.edit(db, c.ledger, tx, date=body.date, description=body.description, counterparty=body.counterparty,
+                 notes=body.notes, lines=_lines(body), confirm=body.confirm)
     db.commit()
     return to_out(_load(db, c, tx.id), TransactionDetail)
 
 
 @router.post("/transactions/confirm")
 def confirm_many(ids: list[int], c: Ctx = Depends(writer), db: Session = Depends(get_db)):
-    txs = db.scalars(
-        select(Transaction)
-        .options(selectinload(Transaction.lines).selectinload(JournalLine.account))
-        .where(Transaction.ledger_id == c.ledger.id, Transaction.id.in_(ids))
-    ).all()
-    n = 0
-    for tx in txs:
-        if tx.state == "auto" and not any(ln.account.kind == "suspense" for ln in tx.lines):
-            tx.state = "confirmed"
-            n += 1
+    n = entries.confirm_many(db, c.ledger.id, ids)
     db.commit()
     return {"confirmed": n}
 
@@ -318,56 +245,9 @@ class BulkAccountIn(BaseModel):
 @router.post("/transactions/bulk-account")
 def bulk_account(body: BulkAccountIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Move many entries to another account at once. Statement-backed lines are never changed."""
-    target = db.get(Account, body.account_id)
-    if target is None or target.ledger_id != c.ledger.id or target.is_group or not target.is_active:
-        raise HTTPException(422, "Invalid target account")
-    txs = db.scalars(
-        select(Transaction)
-        .options(selectinload(Transaction.lines).selectinload(JournalLine.account))
-        .where(Transaction.ledger_id == c.ledger.id, Transaction.id.in_(body.ids))
-        .with_for_update(of=Transaction)
-    ).all()
-    updated, skipped, merged = 0, [], set()
-    for tx in txs:
-        if tx.id in merged:
-            continue
-        if tx.source == "opening":
-            skipped.append({"id": tx.id, "reason": "opening"})
-            continue
-        if body.from_account_id is not None:
-            lines = [ln for ln in tx.lines if ln.account_id == body.from_account_id]
-            if not lines:
-                skipped.append({"id": tx.id, "reason": "account_not_used"})
-                continue
-            if any(ln.bank_entry_id for ln in lines):
-                skipped.append({"id": tx.id, "reason": "statement_line"})
-                continue
-        else:
-            src, _ = split_lines(tx)
-            others = [ln for ln in tx.lines if ln is not src and not ln.bank_entry_id]
-            if src is None or len(others) != 1:
-                skipped.append({"id": tx.id, "reason": "split" if src is not None else "no_payment_side"})
-                continue
-            lines = others
-        if any(ln.account_id == target.id for ln in tx.lines if ln not in lines):
-            # would put both sides on the same account
-            skipped.append({"id": tx.id, "reason": "same_account"})
-            continue
-        for ln in lines:
-            ln.account_id = target.id
-            ln.account = target
-        if any(ln.account.kind == "suspense" for ln in tx.lines):
-            tx.state = "unclassified"
-        elif body.confirm:
-            tx.state = "confirmed"
-        elif tx.state == "unclassified":
-            tx.state = "auto"
-        if tx.ai_status == "pending":
-            tx.ai_status = "done"
-        merged.update(merge_mirror(db, tx))
-        updated += 1
+    out = entries.bulk_account(db, c.ledger, body.ids, body.account_id, body.from_account_id, body.confirm)
     db.commit()
-    return {"updated": updated, "skipped": skipped, "merged": len(merged)}
+    return out
 
 
 class StatsHiddenIn(BaseModel):
@@ -382,8 +262,7 @@ class OffStatementIn(BaseModel):
 @router.put("/transactions/{tx_id}/off-statement", response_model=TransactionDetail)
 def off_statement(tx_id: int, body: OffStatementIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Confirm an entry will not appear on any statement (or undo): book checks stop reporting it."""
-    tx = _load(db, c, tx_id)
-    tx.off_statement = body.value
+    entries.set_off_statement(db, _load(db, c, tx_id), body.value)
     db.commit()
     return to_out(_load(db, c, tx_id), TransactionDetail)
 
@@ -403,18 +282,7 @@ def set_stats_hidden(body: StatsHiddenIn, c: Ctx = Depends(writer), db: Session 
 @router.post("/transactions/{tx_id}/reclassify", response_model=TransactionDetail)
 def reclassify(tx_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Put the counter side back on suspense and queue the AI again."""
-    tx = _load(db, c, tx_id, lock=True)
-    src, _ = split_lines(tx)
-    if src is None:
-        raise HTTPException(422, "Only transactions with a payment account can be re-classified")
-    susp = acc_svc.suspense_account(db, c.ledger.id)
-    lines = [LineIn(src.account_id, src.amount, src.memo, src.orig_amount, src.orig_currency, src.bank_entry_id),
-             LineIn(susp.id, -src.amount)]
-    acc_svc.set_lines(db, tx, lines)
-    tx.state = "unclassified"
-    tx.ai_status = "pending"
-    tx.ai_attempts = 0
-    tx.ai_reason = None
+    tx = entries.reclassify(db, c.ledger, _load(db, c, tx_id, lock=True))
     db.commit()
     worker.wake()
     return to_out(_load(db, c, tx.id), TransactionDetail)
@@ -424,40 +292,12 @@ def reclassify(tx_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_d
 def delete(tx_id: int, keep: int | None = None, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     """Delete an entry. ``keep``: the entry it duplicates, which receives its documents and notes."""
     tx = _load(db, c, tx_id, lock=True)
-    target = _load(db, c, keep) if keep else None
-    if any(ln.bank_entry_id for ln in tx.lines):
-        raise HTTPException(
-            409, "This transaction is backed by a bank statement; unlink the statement line or delete the import"
-        )
-    if tx.source == "opening":
-        raise HTTPException(409, "Remove opening balances from the account settings")
-    for r in list(tx.receipts):
-        if target is not None:
-            r.transaction, r.status = target, "matched"
-        else:
-            r.transaction_id = None
-            r.status = "unmatched" if r.extracted else "manual"
-    if target is not None:
-        from ..history import mark
-
-        mark(db, tx, None, f"Doublon de #{target.id} / duplicate of #{target.id}")
-    if target is not None and tx.notes:
-        target.notes = f"{target.notes}\n{tx.notes}" if target.notes else tx.notes
-    invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id}
-    for inv in db.scalars(select(Invoice).where(Invoice.transaction_id == tx.id)):
-        inv.transaction_id = None  # deleting the booking turns the invoice back into a draft
-    db.delete(tx)
-    db.flush()
-    _refresh_invoices(db, invoices)
+    if keep:
+        entries.absorb(db, tx, _load(db, c, keep), why=f"doublon / duplicate of #{keep}")
+    else:
+        entries.delete(db, tx)
     db.commit()
     return {"ok": True}
-
-
-def _refresh_invoices(db: Session, ids: set[int]) -> None:
-    from ..invoices import refresh
-
-    for inv in db.scalars(select(Invoice).where(Invoice.id.in_(ids or {0}))):
-        refresh(db, inv)
 
 
 @router.post("/transactions/{tx_id}/lines/{line_id}/unlink", response_model=TransactionDetail)
@@ -467,12 +307,7 @@ def unlink(tx_id: int, line_id: int, c: Ctx = Depends(writer), db: Session = Dep
     ln = next((x for x in tx.lines if x.id == line_id), None)
     if ln is None or ln.bank_entry_id is None:
         raise HTTPException(404, "Line is not linked to a statement entry")
-    be = db.get(BankEntry, ln.bank_entry_id)
-    if tx.source in ("bank", "csv") and sum(1 for x in tx.lines if x.bank_entry_id) == 1:
-        raise HTTPException(409, "This transaction was created from that statement entry; nothing to unlink")
-    ln.bank_entry_id = None
-    db.flush()
-    _, new_tx = book_entry(db, c.ledger, db.get(Account, be.account_id), be, c.user.id, allow_match=False)
+    new_tx = statement.unlink(db, c.ledger, db.get(BankEntry, ln.bank_entry_id))
     db.commit()
     worker.wake()
     return to_out(_load(db, c, new_tx.id), TransactionDetail)
@@ -495,64 +330,32 @@ def unbooked(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     ).all()
 
 
-@router.post("/bank-entries/{entry_id}/book", response_model=TransactionDetail)
-def book(entry_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+def _entry(db: Session, c: Ctx, entry_id: int) -> BankEntry:
     be = db.get(BankEntry, entry_id)
     if be is None or be.ledger_id != c.ledger.id:
-        raise HTTPException(404, "Entry not found")
-    if be.line is not None:
-        raise HTTPException(409, "Entry already booked")
-    _, tx = book_entry(db, c.ledger, db.get(Account, be.account_id), be, c.user.id)
+        raise NotFound("Entry not found")
+    return be
+
+
+@router.post("/bank-entries/{entry_id}/book", response_model=TransactionDetail)
+def book(entry_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    _, tx = statement.book_line(db, c.ledger, _entry(db, c, entry_id), c.user.id)
     db.commit()
     worker.wake()
     return to_out(_load(db, c, tx.id), TransactionDetail)
 
 
-def _standalone(tx: Transaction) -> bool:
-    """An entry created from a single statement line, that a link can absorb (and delete)."""
-    return tx.source in ("bank", "csv") and sum(1 for x in tx.lines if x.bank_entry_id) == 1
-
-
 @router.post("/bank-entries/{entry_id}/link/{line_id}", response_model=TransactionDetail)
 def link_entry(entry_id: int, line_id: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
-    """Manually reconcile a statement entry with an existing unreconciled line.
-
-    When the statement entry already has its own entry (the other half of a transfer imported
-    separately), that duplicate is merged in: documents and merchant move over, then it is deleted."""
-    be = db.get(BankEntry, entry_id)
+    """Manually reconcile a statement entry with an existing unreconciled line. When the statement
+    entry already has its own entry (the other half of a transfer imported separately), that duplicate
+    is merged in: documents and merchant move over, then it is deleted."""
     ln = db.get(JournalLine, line_id)
-    if be is None or ln is None or be.ledger_id != c.ledger.id or ln.ledger_id != c.ledger.id:
-        raise HTTPException(404, "Not found")
-    if ln.bank_entry_id or ln.account_id != be.account_id or ln.amount != be.amount:
-        raise HTTPException(422, "Line must be on the same account, same amount, and not reconciled yet")
-    tx = ln.transaction
-    if be.line is not None:
-        old_tx = be.line.transaction
-        if old_tx.id == tx.id or not _standalone(old_tx):
-            raise HTTPException(409, "Entry is already reconciled with another transaction")
-        if any(x.invoice_id for x in old_tx.lines) or db.scalar(
-            select(Invoice.id).where(Invoice.transaction_id == old_tx.id).limit(1)
-        ):
-            raise HTTPException(409, "The statement line's entry is linked to an invoice; unlink it first")
-        for r in list(old_tx.receipts):
-            r.transaction = tx
-        if tx.merchant_id is None and old_tx.merchant_id is not None:
-            tx.merchant_id = old_tx.merchant_id
-        if old_tx.notes:
-            tx.notes = f"{tx.notes}\n{old_tx.notes}" if tx.notes else old_tx.notes
-        from ..history import mark
-
-        mark(db, old_tx, None, f"Fusionnée dans #{tx.id} (rapprochement manuel) / merged into #{tx.id}")
-        mark(db, tx, None, f"Fusion avec #{old_tx.id} / merged with #{old_tx.id}")
-        be.line.bank_entry_id = None
-        db.flush()
-        db.delete(old_tx)
-        db.flush()
-    ln.bank_entry_id = be.id
-    if be.orig_amount is not None and ln.orig_amount is None:
-        ln.orig_amount, ln.orig_currency = be.orig_amount, be.orig_currency
+    if ln is None or ln.ledger_id != c.ledger.id:
+        raise NotFound("Not found")
+    tx = statement.link(db, c.ledger, _entry(db, c, entry_id), ln)
     db.commit()
-    return to_out(_load(db, c, ln.transaction_id), TransactionDetail)
+    return to_out(_load(db, c, tx.id), TransactionDetail)
 
 
 @router.get("/transactions/{tx_id}/match-candidates")
@@ -578,7 +381,7 @@ def match_candidates(tx_id: int, c: Ctx = Depends(ctx), db: Session = Depends(ge
         items = []
         for e in entries:
             other = e.line.transaction if e.line is not None else None
-            if other is not None and (other.id == tx.id or not _standalone(other)):
+            if other is not None and (other.id == tx.id or not statement.standalone(other)):
                 continue
             item = BankEntryOut.model_validate(e).model_dump(mode="json")
             item["merge_with"] = (
