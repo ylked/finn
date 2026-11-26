@@ -101,7 +101,7 @@ export function Imports() {
                   {r.status === 'ok' && t('import_result', { file: r.filename, n: r.new ?? 0, m: r.matched ?? 0, d: r.duplicates ?? 0 })}
                   {r.status === 'duplicate' && t('duplicate_file', { file: r.filename })}
                   {r.status === 'error' && `${r.filename}: ${r.error}`}
-                  {r.errors?.length ? <span className="block text-xs text-red-600">{r.errors.slice(0, 5).join(' · ')}</span> : null}
+                  {r.errors?.length ? <span className="block text-xs text-red-600">{r.errors.slice(0, 5).join(' · ')}{r.errors.length > 5 ? ` · +${r.errors.length - 5}` : ''}</span> : null}
                 </span>
               </div>
             ))}

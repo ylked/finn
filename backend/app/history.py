@@ -305,10 +305,40 @@ def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
         tx.date = dt.date.fromisoformat(b["date"])
         tx.description, tx.state, tx.off_statement = b["description"], b["state"], b["off_statement"]
     mark(db, tx, "user", note)
+    freed: set[int] = set()
     if ev.action == "changed":
         # free the statement lines the entry holds now, so they can be re-attached where they were
+        freed = {ln.bank_entry_id for ln in tx.lines if ln.bank_entry_id} - {x["bank_entry_id"] for x in b["lines"]}
         for ln in tx.lines:
             ln.bank_entry_id = None
         db.flush()
     set_lines(db, tx, _lines(b))
+    db.flush()
+    for be_id in sorted(freed):
+        _rehome(db, be_id, ev)
     return tx
+
+
+def _rehome(db: Session, be_id: int, cause: TransactionEvent) -> None:
+    """A statement line the undone change had taken (by merging its entry away) goes back where it was:
+    the merged entry is restored, or the line gets an entry of its own. It never stays unbooked."""
+    from .importers.service import book_entry
+    from .models import Account, BankEntry, Ledger
+
+    if db.scalar(select(JournalLine.id).where(JournalLine.bank_entry_id == be_id)) is not None:
+        return
+    be = db.get(BankEntry, be_id)
+    if be is None:
+        return
+    gone = db.scalars(select(TransactionEvent).where(
+        TransactionEvent.ledger_id == cause.ledger_id, TransactionEvent.action == "deleted",
+        TransactionEvent.undone_by.is_(None)).order_by(TransactionEvent.id.desc())).all()
+    for ev in gone:
+        if any(x["bank_entry_id"] == be_id for x in (ev.before or {}).get("lines", [])) and can_undo(db, ev):
+            undo(db, ev)
+            ev.undone_by = cause.id
+            db.flush()
+            return
+    book_entry(db, db.get(Ledger, be.ledger_id), db.get(Account, be.account_id), be,
+               db.info.get("user_id"), allow_match=False)
+    db.flush()

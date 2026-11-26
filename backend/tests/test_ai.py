@@ -1,3 +1,4 @@
+import pytest
 from decimal import Decimal
 
 from .test_accounting import camt_files
@@ -162,6 +163,7 @@ def test_pdf_rendering_is_thread_safe(tmp_path):
     assert all(len(r) == 3 for r in res)
 
 
+@pytest.mark.books_allow("receipt_entry_without_receipt")  # the second entry is kept on purpose
 def test_deleting_a_receipt_deletes_the_entry_it_created(client, accounts):
     jpg = b"\xff\xd8\xff\xe0" + b"1" * 100
     cash = accounts["1000"]["id"] if "1000" in accounts else accounts["1020"]["id"]

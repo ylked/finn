@@ -35,8 +35,12 @@ def database():
     yield
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "books_allow(*checks): integrity warnings this test leaves on purpose")
+
+
 @pytest.fixture()
-def client(database):
+def client(database, request):
     from fastapi.testclient import TestClient
 
     from app.db import engine
@@ -46,6 +50,19 @@ def client(database):
         c.execute(text("TRUNCATE users, ledgers RESTART IDENTITY CASCADE"))
     with TestClient(app, headers={"X-Finn": "1"}) as tc:
         yield tc
+    m = request.node.get_closest_marker("books_allow")
+    _assert_books_clean(set(m.args) if m else set())
+
+
+def _assert_books_clean(allowed: set[str]):
+    """Whatever a test did through the API, the books must still follow the rules (app/integrity.py)."""
+    from app import integrity
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        errors = [i for (lid,) in db.execute(text("SELECT id FROM ledgers")) for i in integrity.run(db, lid)
+                  if i["severity"] == "error" or (i["check"] in integrity.SUSPICIOUS and i["check"] not in allowed)]
+    assert not errors, "books left inconsistent:\n" + "\n".join(i["message"] for i in errors)
 
 
 @pytest.fixture()

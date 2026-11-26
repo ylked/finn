@@ -181,6 +181,17 @@ def _fallback_date_column(rows: list[list[str]], m: CsvMapping, header: list[str
     return best if best is not None and best_n * 2 >= len(rows) else None
 
 
+def _has_amount(header: list[str], row: list[str], m: CsvMapping) -> bool:
+    cols = [m.debit_column, m.credit_column] if m.amount_mode == "debit_credit" else [m.amount_column]
+    for c in cols:
+        try:
+            if parse_amount(_col(header, row, c), m.decimal_separator):
+                return True
+        except CsvError:
+            pass
+    return False
+
+
 def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[ParsedEntry], list[str]]:
     text = decode(content, m.encoding)
     header, rows = _rows(text, m)
@@ -202,6 +213,8 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
             if date is None and fallback is not None and fallback < len(row):
                 date = _date_or_none(row[fallback].strip() or None, m.date_format)
             if date is None:
+                if _has_amount(header, row, m):
+                    errors.append(f"Line {n}: an amount but no date, not imported / un montant sans date, non importé")
                 continue  # summary / blank lines
             if m.amount_mode == "debit_credit":
                 out_ = parse_amount(_col(header, row, m.debit_column), m.decimal_separator) or Decimal(0)
