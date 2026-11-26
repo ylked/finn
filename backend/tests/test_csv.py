@@ -83,3 +83,36 @@ def test_manual_link_merges_the_other_half(client, accounts):
     assert client.get(f"/api/transactions/{half['id']}").status_code == 404
     accs = {a["code"]: a for a in client.get("/api/accounts").json()}
     assert Decimal(accs["1216"]["balance"]) == 20 and Decimal(accs["2051"]["balance"]) == 0
+
+
+CARD = (b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n"
+        b"1;18.11.2026;SHOP;15.63;;19.11.2026\n"
+        b"1;;PAIEMENT MERCI;;500.00;20.11.2026\n"
+        b"1;17.11.2026;CAFE;4.00;;19.11.2026\n")
+CARD_MAP = {"delimiter": ";", "date_column": "Date d'achat", "date_format": "%d.%m.%Y", "description_columns": ["Texte"],
+            "amount_mode": "debit_credit", "debit_column": "Debit", "credit_column": "Credit"}
+
+
+def test_card_payment_without_purchase_date_uses_booking_date():
+    entries, errors = parse(CARD, CsvMapping(**CARD_MAP), "CHF")
+    assert not errors
+    pay = next(e for e in entries if e.description == "PAIEMENT MERCI")
+    assert pay.amount == Decimal("500.00") and str(pay.booking_date) == "2026-11-20"
+
+
+def test_reimport_adds_only_rows_missed_before(client, accounts, monkeypatch):
+    import json
+
+    from app.importers import csv_import
+
+    card = accounts["2051"]["id"]
+    monkeypatch.setattr(csv_import, "_fallback_date_column", lambda *a: None)  # the importer before the fix
+    r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    assert r.json()["results"][0]["new"] == 2
+    monkeypatch.undo()
+    r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    res = r.json()["results"][0]
+    assert res["status"] == "ok" and res["new"] == 1
+    r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    assert r.json()["results"][0]["status"] == "duplicate"
+    assert len(client.get("/api/imports").json()) == 1
