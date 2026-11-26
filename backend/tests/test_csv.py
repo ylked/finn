@@ -142,3 +142,15 @@ def test_new_export_read_with_other_settings_does_not_duplicate(client, accounts
     r = client.post("/api/imports", files={"files": ("b.csv", later)},
                     data={"account_id": card, "mapping": json.dumps({**CARD_MAP, "description_columns": []})}).json()["results"][0]
     assert r["new"] == 2 and r["duplicates"] == 2, r
+
+
+def test_imported_files_are_kept(client, accounts):
+    import json
+    from pathlib import Path
+
+    from app.config import get_settings
+    from app.importers.service import sha256
+
+    client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": accounts["2051"]["id"], "mapping": json.dumps(CARD_MAP)})
+    kept = Path(get_settings().upload_dir) / "1" / "imports" / (sha256(CARD) + ".csv")
+    assert kept.read_bytes() == CARD
