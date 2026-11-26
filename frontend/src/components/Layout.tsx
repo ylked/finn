@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings, ShieldCheck } from 'lucide-react'
+import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings, ShieldCheck, History } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -12,13 +12,14 @@ const items: { to: string; key: Key; icon: typeof Home }[] = [
   { to: '/review', key: 'nav_review', icon: CheckCheck },
   { to: '/transactions', key: 'nav_transactions', icon: List },
   { to: '/new', key: 'nav_new', icon: Plus },
-  { to: '/checks', key: 'nav_checks', icon: ShieldCheck },
-  { to: '/insights', key: 'nav_insights', icon: PieChart },
-  { to: '/invoices', key: 'nav_invoices', icon: FileText },
+  { to: '/reconcile', key: 'nav_reconcile', icon: ShieldCheck },
   { to: '/imports', key: 'nav_imports', icon: FileUp },
   { to: '/receipts', key: 'nav_receipts', icon: Receipt },
-  { to: '/accounts', key: 'nav_accounts', icon: BookOpen },
+  { to: '/invoices', key: 'nav_invoices', icon: FileText },
+  { to: '/insights', key: 'nav_insights', icon: PieChart },
   { to: '/reports', key: 'nav_reports', icon: BarChart3 },
+  { to: '/accounts', key: 'nav_accounts', icon: BookOpen },
+  { to: '/history', key: 'nav_history', icon: History },
   { to: '/settings', key: 'nav_settings', icon: Settings },
 ]
 
@@ -63,7 +64,7 @@ export function Layout() {
               <Icon className="h-4 w-4" />
               <span className="flex-1">{t(key)}</span>
               {key === 'nav_review' && count > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>}
-              {key === 'nav_checks' && checkErrors > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{checkErrors}</span>}
+              {key === 'nav_reconcile' && checkErrors > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{checkErrors}</span>}
             </NavLink>
           ))}
         </nav>
@@ -109,13 +110,15 @@ export function Layout() {
 export function MoreMenu() {
   const { t } = useI18n()
   const me = useMe()
+  const checkErrors = useChecks().data?.errors ?? 0
   return (
     <div className="space-y-2">
       <h1 className="mb-4 text-xl font-semibold">{t('nav_more')}</h1>
       <div className="card divide-y divide-slate-100 dark:divide-slate-800">
         {items.slice(4).map(({ to, key, icon: Icon }) => (
           <NavLink key={to} to={to} className="flex items-center gap-3 px-4 py-3.5">
-            <Icon className="h-5 w-5 text-slate-500" /> {t(key)}
+            <Icon className="h-5 w-5 text-slate-500" /> <span className="flex-1">{t(key)}</span>
+            {key === 'nav_reconcile' && checkErrors > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{checkErrors}</span>}
           </NavLink>
         ))}
         {me.data?.features.auth === 'oidc' && (

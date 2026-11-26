@@ -281,27 +281,39 @@ def unmatch(body: Unmatch, c: Ctx = Depends(writer), db: Session = Depends(get_d
 @router.get("/accounts/{account_id}/register")
 def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     """Every movement of the account with the running balance, and per day the statement's balance:
-    the first day they disagree is where to look."""
+    the first day they disagree is where to look.
+
+    Movements are placed on the statement's date when a statement line backs them (an entry may carry
+    the value date), otherwise on the entry's date — so both balances are counted the same way."""
     acc = _account(db, c, account_id)
     sign = _sign(acc)
+    eff = func.coalesce(BankEntry.booking_date, Transaction.date)
     rows = db.execute(
-        select(JournalLine, Transaction).join(Transaction)
+        select(JournalLine, Transaction, BankEntry.booking_date)
+        .join(Transaction)
+        .outerjoin(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
         .options(selectinload(Transaction.lines).selectinload(JournalLine.account))
-        .where(JournalLine.account_id == acc.id, Transaction.date.between(start, end))
-        .order_by(Transaction.date, Transaction.id, JournalLine.id)
+        .where(JournalLine.account_id == acc.id, eff.between(start, end))
+        .order_by(eff, Transaction.id, JournalLine.id)
     ).all()
-    start_books = reconciliation(db, acc, start - dt.timedelta(days=1))
+    # opening balance counted the same way: everything placed before ``start``
+    before = db.scalar(
+        select(func.coalesce(func.sum(JournalLine.amount), 0)).join(Transaction)
+        .outerjoin(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
+        .where(JournalLine.account_id == acc.id, eff < start)
+    )
+    opening = sign * Decimal(before)
     batches = _batches(db, acc)
     has_balance = any(b.closing_balance is not None for b in batches)
     last = max((b.to_date for b in batches if b.to_date), default=None)
 
-    bal = start_books["ledger_balance"]
+    bal = opening
     out = []
-    for ln, tx in rows:
+    for ln, tx, be_date in rows:
         bal += sign * ln.amount
-        out.append({"line_id": ln.id, "transaction_id": tx.id, "date": tx.date, "description": tx.description,
-                    "counterparty": tx.counterparty, "source": tx.source, "state": tx.state,
-                    "accounts": [f"{x.account.code} {x.account.name}" for x in tx.lines if x.account_id != acc.id],
+        out.append({"line_id": ln.id, "transaction_id": tx.id, "date": be_date or tx.date, "entry_date": tx.date,
+                    "description": tx.description, "counterparty": tx.counterparty, "source": tx.source,
+                    "state": tx.state, "accounts": [f"{x.account.code} {x.account.name}" for x in tx.lines if x.account_id != acc.id],
                     "amount": sign * ln.amount, "balance": bal, "on_statement": ln.bank_entry_id is not None,
                     "off_statement": tx.off_statement})
 
@@ -311,37 +323,13 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
         for d, amt in db.execute(select(BankEntry.booking_date, BankEntry.amount).where(
                 BankEntry.account_id == acc.id, BankEntry.booking_date.between(start, end))):
             stmt[d] += amt
-        # an entry backed by a statement line counts on that line's date (entries may carry the value date)
-        be_dates = dict(db.execute(select(JournalLine.id, BankEntry.booking_date)
-                                   .join(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
-                                   .where(JournalLine.id.in_([r["line_id"] for r in out] or [0]))).all())
         books = defaultdict(lambda: ZERO)
         for r in out:
-            d0 = be_dates.get(r["line_id"], r["date"])
-            if d0 >= start:
-                books[d0] += r["amount"]
-        # lines dated outside the period whose statement line is inside it
-        for amt, be_date in db.execute(
-            select(JournalLine.amount, BankEntry.booking_date).join(Transaction)
-            .join(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
-            .where(JournalLine.account_id == acc.id, ~Transaction.date.between(start, end),
-                   BankEntry.booking_date.between(start, end))
-        ):
-            books[be_date] += sign * amt
-        # books at the start, counted the same way (by statement date): move lines whose entry and statement
-        # line fall on either side of the start
-        shift = ZERO
-        for amt, tx_date, be_date in db.execute(
-            select(JournalLine.amount, Transaction.date, BankEntry.booking_date)
-            .join(Transaction).join(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
-            .where(JournalLine.account_id == acc.id,
-                   ((Transaction.date < start) & (BankEntry.booking_date >= start))
-                   | ((Transaction.date >= start) & (BankEntry.booking_date < start)))
-        ):
-            shift += -amt if tx_date < start else amt
-        s_bal, b_bal = start_books["statement_balance"], start_books["ledger_balance"] + sign * shift
-        d = start
+            books[r["date"]] += r["amount"]
+        s_bal = reconciliation(db, acc, start - dt.timedelta(days=1))["statement_balance"]
+        b_bal = opening
         opening_day = acc.opening_date if acc.opening_balance is not None else None
+        d = start
         while d <= min(end, last or end):
             s_bal += sign * stmt[d]
             if d == opening_day:
@@ -351,7 +339,7 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
                 days.append({"date": d, "statement": s_bal, "books": b_bal, "difference": b_bal - s_bal})
             d += dt.timedelta(days=1)
     first_diff = next((x["date"] for x in days if x["difference"] != 0), None)
-    return {"account_id": acc.id, "start": start, "end": end, "opening": start_books["ledger_balance"],
+    return {"account_id": acc.id, "start": start, "end": end, "opening": opening,
             "rows": out, "days": days, "first_difference": first_diff, "has_balance": has_balance}
 
 

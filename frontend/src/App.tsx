@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { Layout, MoreMenu } from './components/Layout'
 import { Spinner } from './components/ui'
@@ -10,7 +10,8 @@ import { TransactionPage } from './pages/TransactionPage'
 import { NewEntry } from './pages/NewEntry'
 import { Review } from './pages/Review'
 import { Imports } from './pages/Imports'
-import { Checks } from './pages/Checks'
+import { HistoryPage } from './pages/HistoryPage'
+import { ReconcileAccount, ReconcileHub } from './pages/Reconcile'
 import { Receipts } from './pages/Receipts'
 import { Accounts } from './pages/Accounts'
 import { Reports } from './pages/Reports'
@@ -51,7 +52,10 @@ export function App() {
           <Route path="transactions/:id" element={<TransactionPage />} />
           <Route path="new" element={<NewEntry />} />
           <Route path="imports" element={<Imports />} />
-          <Route path="checks" element={<Checks />} />
+          <Route path="checks" element={<Navigate to="/reconcile" replace />} />
+          <Route path="reconcile" element={<ReconcileHub />} />
+          <Route path="reconcile/:id" element={<ReconcileAccount />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="receipts" element={<Receipts />} />
           <Route path="invoices" element={<Invoices />} />
           <Route path="accounts" element={<Accounts />} />
