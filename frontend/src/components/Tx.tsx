@@ -145,7 +145,7 @@ export function TxRow({ tx, onClick, selected, onSelect, raw = false, view }: { 
             {tx.receipts.length > 0 && <Paperclip className="h-3 w-3 shrink-0" />}
             {tx.invoice && <FileText className="h-3 w-3 shrink-0" />}
             {tx.stats_hidden && <EyeOff className="h-3 w-3 shrink-0" />}
-            {!tx.reconciled && tx.source === 'manual' && tx.lines.some((l) => PAYMENT.includes(l.account_kind ?? '')) && <Link2 className="h-3 w-3 shrink-0 text-amber-500" />}
+            {!tx.reconciled && tx.source === 'manual' && tx.reconcilable && <Link2 className="h-3 w-3 shrink-0 text-amber-500" />}
             <span className="truncate">{counterLabel(tx, view)}</span>
           </div>
         </div>
@@ -275,7 +275,7 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
         <Badge>{t(`source_${tx.source}`)}</Badge>
         <StateBadge tx={tx} />
         {tx.state === 'confirmed' && <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('state_confirmed')}</Badge>}
-        {tx.lines.some((l) => PAYMENT.includes(l.account_kind ?? '')) && (tx.reconciled ? <Badge color="blue"><Link2 className="h-3 w-3" /> {t('reconciled')}</Badge> : <Badge color="amber">{t('not_reconciled')}</Badge>)}
+        {tx.reconcilable && (tx.reconciled ? <Badge color="blue"><Link2 className="h-3 w-3" /> {t('reconciled')}</Badge> : <Badge color="amber">{t('not_reconciled')}</Badge>)}
         <span className="text-slate-400">#{tx.id}</span>
       </div>
 

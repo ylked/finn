@@ -137,6 +137,7 @@ class TransactionOut(ORM):
     lines: list[LineOut]
     receipts: list[ReceiptBrief] = []
     reconciled: bool = False
+    reconcilable: bool = False  # touches an account with imported statements
     merchant: MerchantBrief | None = None
     merchant_locked: bool = False
     stats_hidden: bool = False

@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from .. import accounting as acc_svc
 from ..accounting import AccountingError, LineIn
@@ -14,7 +14,7 @@ from ..db import get_db
 from ..importers.service import book_entry
 from ..matching import merge_mirror
 from ..merchants import Matcher, brief
-from ..models import Account, BankEntry, ClassificationRule, Invoice, JournalLine, Transaction
+from ..models import Account, BankEntry, ClassificationRule, ImportBatch, Invoice, JournalLine, Transaction
 from ..schemas import (
     BankEntryOut,
     InvoiceBrief,
@@ -47,6 +47,14 @@ def _load(db: Session, c: Ctx, tx_id: int, lock: bool = False) -> Transaction:
     return tx
 
 
+def statement_accounts(db: Session, ledger_id: int) -> set[int]:
+    """Accounts that receive imported statements (cached for the request's session)."""
+    key = ("statement_accounts", ledger_id)
+    if key not in db.info:
+        db.info[key] = set(db.scalars(select(ImportBatch.account_id).where(ImportBatch.ledger_id == ledger_id).distinct()))
+    return db.info[key]
+
+
 def to_out(tx: Transaction, cls=TransactionOut):
     lines = [
         LineOut(
@@ -71,7 +79,9 @@ def to_out(tx: Transaction, cls=TransactionOut):
         i = inv_line.invoice
         invoice = InvoiceBrief(id=i.id, issuer=i.issuer, number=i.number, status=i.status, due_date=i.due_date,
                                amount=i.amount, role="booking" if i.transaction_id == tx.id else "payment")
-    pay = [ln for ln in tx.lines if ln.account.kind in acc_svc.PAYMENT_KINDS]
+    # lines that a bank statement should confirm: on accounts that get imported statements (not cash, Uber credit…)
+    with_stmt = statement_accounts(object_session(tx), tx.ledger_id)
+    pay = [ln for ln in tx.lines if ln.account_id in with_stmt]
     data = dict(
         id=tx.id,
         date=tx.date,
@@ -85,6 +95,7 @@ def to_out(tx: Transaction, cls=TransactionOut):
         ai_reason=tx.ai_reason,
         lines=lines,
         receipts=[ReceiptBrief.model_validate(r) for r in tx.receipts],
+        reconcilable=bool(pay),
         reconciled=bool(pay) and all(ln.bank_entry_id for ln in pay),
         merchant=brief(tx.merchant),
         merchant_locked=tx.merchant_locked,
@@ -147,7 +158,7 @@ def list_transactions(
         stmt = stmt.where(
             exists()
             .where(JournalLine.transaction_id == Transaction.id, JournalLine.bank_entry_id.is_(None))
-            .where(JournalLine.account_id.in_(select(Account.id).where(Account.kind.in_(acc_svc.PAYMENT_KINDS))))
+            .where(JournalLine.account_id.in_(select(ImportBatch.account_id)))
         )
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.scalars(
