@@ -82,6 +82,9 @@ def test_mcp_read_and_write(client, accounts):
                   {"account_code": person["code"], "amount": 40, "memo": "Alice"}]})
     tx = data(res)
     assert tx["state"] == "confirmed" and len(tx["lines"]) == 3
+    # recorded as the assistant's change, not the user's
+    ev = client.get(f"/api/transactions/{tx['id']}/history").json()
+    assert ev[0]["actor"] == "assistant", ev
 
     ins = data(call(client, ro, "spending_insights", {"start": "2026-01-01", "end": "2026-01-31"}))
     assert ins["totals"]["expenses"] == "40.00" and ins["categories"][0]["code"] == "4000"

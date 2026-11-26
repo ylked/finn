@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Bot, FileUp, GitMerge, History as HistoryIcon, ReceiptText, Undo2, User, Wand2, FileText } from 'lucide-react'
+import { Bot, FileUp, GitMerge, History as HistoryIcon, ReceiptText, Sparkles, Undo2, User, Wand2, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { cls, fmtDate } from '../lib/format'
@@ -20,7 +20,7 @@ export interface TxEvent {
   can_undo: boolean
 }
 
-const actorIcons: Record<string, typeof User> = { user: User, ai: Bot, rule: Wand2, receipt: ReceiptText, import: FileUp, merge: GitMerge, invoice: FileText }
+const actorIcons: Record<string, typeof User> = { user: User, ai: Bot, rule: Wand2, receipt: ReceiptText, import: FileUp, merge: GitMerge, invoice: FileText, assistant: Sparkles }
 
 function when(at: string, locale: string) {
   const d = new Date(at)

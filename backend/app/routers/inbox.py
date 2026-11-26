@@ -48,6 +48,9 @@ def token_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     if m is None or m.role not in ("owner", "editor"):
         raise HTTPException(403, "No write access to this ledger")
     t.last_used_at = now
+    from ..history import act
+
+    act(db, "user", user_id=t.user_id)  # the user's own shortcut / mail forwarding
     return Ctx(user=db.get(User, t.user_id), ledger=db.get(Ledger, t.ledger_id), role=m.role)
 
 
