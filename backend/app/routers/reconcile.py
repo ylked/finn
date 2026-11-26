@@ -21,6 +21,7 @@ from ..auth import Ctx, ctx, writer
 from ..checks import _gaps
 from ..db import get_db
 from ..history import can_undo, mark, undo
+from .imports import kept_file
 from ..importers.service import reconciliation
 from ..models import Account, BankEntry, ImportBatch, JournalLine, Transaction, TransactionEvent
 
@@ -164,6 +165,7 @@ def batch_entries(batch_id: int, c: Ctx = Depends(ctx), db: Session = Depends(ge
         "id": b.id, "filename": b.filename, "kind": b.kind, "account_id": b.account_id,
         "account": f"{b.account.code} {b.account.name}", "from_date": b.from_date, "to_date": b.to_date,
         "opening_balance": b.opening_balance, "closing_balance": b.closing_balance, "created_at": b.created_at,
+        "has_file": kept_file(c.ledger.id, b.file_sha256) is not None,
         "entries": [{"id": e.id, "date": e.booking_date, "amount": sign * e.amount, "description": e.description,
                      "counterparty": e.counterparty,
                      "transaction": _tx_brief(e.line.transaction, b.account_id) if e.line else None}

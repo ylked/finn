@@ -154,3 +154,7 @@ def test_imported_files_are_kept(client, accounts):
     client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": accounts["2051"]["id"], "mapping": json.dumps(CARD_MAP)})
     kept = Path(get_settings().upload_dir) / "1" / "imports" / (sha256(CARD) + ".csv")
     assert kept.read_bytes() == CARD
+    batch = client.get("/api/imports").json()[0]["id"]
+    assert client.get(f"/api/imports/{batch}/entries").json()["has_file"] is True
+    r = client.get(f"/api/imports/{batch}/file")
+    assert r.status_code == 200 and r.content == CARD and "c.csv" in r.headers["content-disposition"]

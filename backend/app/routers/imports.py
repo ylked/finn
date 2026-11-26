@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -205,6 +206,25 @@ def keep_file(ledger_id: int, name: str, content: bytes) -> Path | None:
     except OSError:
         log.exception("could not keep the imported file %s", name)
         return None
+
+
+def kept_file(ledger_id: int, file_hash: str) -> Path | None:
+    from ..config import get_settings
+
+    d = Path(get_settings().upload_dir) / str(ledger_id) / "imports"
+    return next(iter(sorted(d.glob(file_hash.split(":")[0] + ".*"))), None) if d.is_dir() else None
+
+
+@router.get("/imports/{batch_id}/file")
+def download_file(batch_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """The imported file as it was uploaded (kept since imports store their files)."""
+    b = db.get(ImportBatch, batch_id)
+    if b is None or b.ledger_id != c.ledger.id:
+        raise HTTPException(404, "Import not found")
+    p = kept_file(c.ledger.id, b.file_sha256)
+    if p is None:
+        raise HTTPException(404, "This file was imported before files were kept / fichier importé avant leur conservation")
+    return FileResponse(p, filename=b.filename)
 
 
 def _mapping(db: Session, c: Ctx, profile_id: int | None, mapping: str | None) -> csv_import.CsvMapping:
