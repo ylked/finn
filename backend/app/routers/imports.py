@@ -1,6 +1,8 @@
 import io
 import json
+import logging
 import zipfile
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import ValidationError
@@ -17,6 +19,7 @@ from ..schemas import BatchOut, CsvProfileIn, CsvProfileOut
 from ..worker import worker
 from .transactions import _refresh_invoices
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["imports"])
 
 MAX_FILE = 20 * 1024 * 1024
@@ -102,6 +105,8 @@ async def upload(
     target = _account(db, c, account_id)
     imap: dict = json.loads(iban_map) if iban_map else {}
     items = await _expand(files)
+    for name, content in items:
+        keep_file(c.ledger.id, name, content)
 
     # ---- parse everything first
     camt_items: list[tuple[str, bytes, int, camt053.ParsedStatement]] = []
@@ -183,6 +188,23 @@ async def upload(
     db.commit()
     worker.wake()
     return {"results": results, "unknown_ibans": list(unknown.values())}
+
+
+def keep_file(ledger_id: int, name: str, content: bytes) -> Path | None:
+    """Keep every uploaded statement file as received: rows an importer skipped (as the card payments
+    once were) can then be recovered from it. Stored by content hash, so a file is kept once."""
+    from ..config import get_settings
+
+    d = Path(get_settings().upload_dir) / str(ledger_id) / "imports"
+    p = d / (sha256(content) + (Path(name).suffix.lower()[:10] or ".bin"))
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        if not p.exists():
+            p.write_bytes(content)
+        return p
+    except OSError:
+        log.exception("could not keep the imported file %s", name)
+        return None
 
 
 def _mapping(db: Session, c: Ctx, profile_id: int | None, mapping: str | None) -> csv_import.CsvMapping:
