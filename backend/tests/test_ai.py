@@ -160,3 +160,26 @@ def test_pdf_rendering_is_thread_safe(tmp_path):
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(lambda p: file_to_images(p, "application/pdf"), paths * 10))
     assert all(len(r) == 3 for r in res)
+
+
+def test_deleting_a_receipt_deletes_the_entry_it_created(client, accounts):
+    jpg = b"\xff\xd8\xff\xe0" + b"1" * 100
+    cash = accounts["1000"]["id"] if "1000" in accounts else accounts["1020"]["id"]
+
+    def entry():
+        r = client.post("/api/receipts", files={"files": ("t.jpg", jpg + bytes([len(client.get('/api/receipts').json())]), "image/jpeg")}).json()[0]
+        client.patch(f"/api/receipts/{r['id']}", json={"merchant": "Kiosk", "date": "2026-03-02", "total": "4.50", "currency": "CHF"})
+        tx = client.post(f"/api/receipts/{r['id']}/transaction", json={"payment_account_id": cash})
+        assert tx.status_code == 200, tx.text
+        return r["id"], tx.json()["id"]
+
+    rid, txid = entry()
+    res = client.delete(f"/api/receipts/{rid}").json()
+    assert res["deleted_transaction"] == txid
+    assert client.get(f"/api/transactions/{txid}").status_code == 404
+    ev = [e for e in client.get("/api/history").json() if e["transaction_id"] == txid and e["action"] == "deleted"]
+    assert len(ev) == 1 and ev[0]["can_undo"]
+
+    rid, txid = entry()  # removed from inside the entry: the entry stays
+    assert client.delete(f"/api/receipts/{rid}?keep_entry=true").json()["deleted_transaction"] is None
+    assert client.get(f"/api/transactions/{txid}").status_code == 200

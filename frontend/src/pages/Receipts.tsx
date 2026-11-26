@@ -146,7 +146,7 @@ function ReceiptSheet({ id, onClose }: { id: number; onClose: () => void }) {
     unlink: useMutation({ mutationFn: () => api.post(`/api/receipts/${id}/unlink`), onSuccess: done, onError: err }),
     retry: useMutation({ mutationFn: () => api.post(`/api/receipts/${id}/retry`), onSuccess: done, onError: err }),
     create: useMutation({ mutationFn: () => api.post<Transaction>(`/api/receipts/${id}/transaction`, { payment_account_id: payment }), onSuccess: done, onError: err }),
-    del: useMutation({ mutationFn: () => api.del(`/api/receipts/${id}`), onSuccess: () => { refresh(); onClose() }, onError: err }),
+    del: useMutation({ mutationFn: () => api.del<{ deleted_transaction: number | null }>(`/api/receipts/${id}`), onSuccess: (x) => { if (x.deleted_transaction) toast(t('receipt_deleted_with_entry', { id: x.deleted_transaction })); refresh(); onClose() }, onError: err }),
     kind: useMutation({ mutationFn: (kind: DocKind) => api.put(`/api/receipts/${id}/kind`, { kind }), onSuccess: done, onError: err }),
   }
   const codeName = (c: string) => accounts.find((a) => a.code === c)?.name ?? c
@@ -220,7 +220,7 @@ function ReceiptSheet({ id, onClose }: { id: number; onClose: () => void }) {
               {(r.status === 'failed' || r.status === 'unmatched' || r.status === 'manual') && (
                 <button className="btn-ghost text-sm" onClick={() => m.retry.mutate()}><RefreshCw className="h-4 w-4" /> {t('retry')}</button>
               )}
-              <button className="btn-danger ml-auto text-sm" onClick={() => confirm(t('are_you_sure')) && m.del.mutate()}><Trash2 className="h-4 w-4" /> {t('delete')}</button>
+              <button className="btn-danger ml-auto text-sm" onClick={() => confirm(r?.transaction_id ? t('receipt_delete_with_entry_confirm', { id: r.transaction_id }) : t('are_you_sure')) && m.del.mutate()}><Trash2 className="h-4 w-4" /> {t('delete')}</button>
             </div>
           </div>
         </div>

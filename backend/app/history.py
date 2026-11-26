@@ -196,6 +196,8 @@ def _summary(db: Session, before: dict | None, after: dict | None) -> str:
 def _before_commit(session: Session) -> None:
     if session.info.get("history_off"):
         return
+    if session.new or session.dirty or session.deleted:
+        session.flush()  # pending changes (e.g. a delete not flushed yet) must go through before_flush first
     h = session.info.get("history")
     if not h or not (h["before"] or h["new"]):
         return

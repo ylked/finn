@@ -17,7 +17,7 @@ from ..auth import Ctx, ctx, writer
 from ..config import get_settings
 from ..db import get_db
 from ..matching import receipt_candidates
-from ..models import Account, Receipt
+from ..models import Account, Invoice, Receipt
 from ..schemas import ReceiptOut
 from ..worker import worker
 from .transactions import _load, to_out
@@ -284,14 +284,33 @@ def create_tx(rid: int, body: CreateTxIn, c: Ctx = Depends(writer), db: Session 
 
 
 @router.delete("/{rid}")
-def delete(rid: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+def delete(rid: int, keep_entry: bool = False, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    """Delete a document. The entry it created by itself (no statement line, no other document, no
+    invoice) goes with it, unless ``keep_entry``: otherwise it would stay behind with nothing to justify it."""
     r = _get(db, c, rid)
+    tx = r.transaction
+    orphan = (
+        not keep_entry and tx is not None and tx.source == "receipt"
+        and not any(ln.bank_entry_id or ln.invoice_id for ln in tx.lines)
+        and all(o.id == r.id for o in tx.receipts)
+        and not db.scalar(select(Invoice.id).where(Invoice.transaction_id == tx.id))
+    )
+    path = r.storage_path
+    db.delete(r)
+    db.flush()
+    deleted = None
+    if orphan:
+        from ..history import mark
+
+        db.expire(tx, ["receipts"])
+        mark(db, tx, None, f"Justificatif supprimé / document deleted: {r.filename}")
+        deleted = tx.id
+        db.delete(tx)
+    db.commit()
     try:
-        Path(r.storage_path).unlink(missing_ok=True)
+        Path(path).unlink(missing_ok=True)
     except OSError:
         pass
-    db.delete(r)
-    db.commit()
-    return {"ok": True}
+    return {"ok": True, "deleted_transaction": deleted}
 
 
