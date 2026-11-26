@@ -20,6 +20,7 @@ def _issues(strict: bool = True) -> list[str]:
 def _checks_on_corrupted(sql: str, **params) -> set[str]:
     """Break the data inside a transaction, run the checks, roll back."""
     with SessionLocal() as db:
+        db.execute(text("SET LOCAL session_replication_role = replica"))  # past the database's own guards
         for part in sql.split("; "):
             db.execute(text(part), {k: v for k, v in params.items() if f":{k}" in part})
         lid = db.execute(text("SELECT id FROM ledgers LIMIT 1")).scalar()
@@ -139,3 +140,54 @@ def test_a_change_without_declared_actor_is_refused(client, accounts):
         tid = tx.id
     ev = client.get(f"/api/transactions/{tid}/history").json()[0]
     assert ev["actor"] == "maintenance" and ev["summary"].startswith("Fait par un script")
+
+
+def test_the_database_refuses_broken_books(client, accounts):
+    """Even code that bypasses app/books cannot commit an unbalanced entry, a link to another
+    account or amount, or a changed statement line."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    _import(client, accounts)
+    with SessionLocal() as db:
+        line = db.execute(text("SELECT id, bank_entry_id FROM journal_lines WHERE bank_entry_id IS NOT NULL LIMIT 1")).one()
+        other = db.execute(text("SELECT id FROM journal_lines WHERE bank_entry_id IS NULL LIMIT 1")).scalar()
+    for sql in ("UPDATE journal_lines SET amount = amount + 1 WHERE id = :i",
+                "UPDATE journal_lines SET account_id = (SELECT id FROM accounts WHERE code = '4100' LIMIT 1) WHERE id = :i",
+                "UPDATE bank_entries SET amount = amount + 1 WHERE id = :b",
+                "DELETE FROM journal_lines WHERE id = :o"):
+        with SessionLocal() as db, pytest.raises(IntegrityError):
+            db.execute(text(sql), {"i": line.id, "b": line.bank_entry_id, "o": other})
+            db.commit()
+    assert _issues() == []
+
+
+def test_unlink_then_link_again_in_one_session(client, accounts):
+    """Chained operations (as undo does) must read who holds a statement line from the database,
+    not from a cached relationship (found on a copy of real data)."""
+    import datetime as dt
+
+    from sqlalchemy import select
+
+    from app.accounting import LineIn
+    from app.books import entries, statement
+    from app.history import act
+    from app.models import BankEntry, JournalLine, Ledger
+
+    bank = _import(client, accounts)
+    first = _imported(client, bank)[0]
+    bl = next(ln for ln in first["lines"] if ln["account_id"] == bank)
+    with SessionLocal() as db:
+        act(db, "maintenance")
+        ledger = db.get(Ledger, db.execute(text("SELECT id FROM ledgers")).scalar())
+        typed = entries.create(db, ledger, date=dt.date.fromisoformat(first["date"]), description="typed",
+                               lines=[LineIn(bank, bl["amount"]), LineIn(accounts["4100"]["id"], -float(bl["amount"]))])
+        db.flush()
+        ln = next(x for x in typed.lines if x.account_id == bank)
+        be = db.get(BankEntry, bl["bank_entry_id"])
+        statement.link(db, ledger, be, ln)
+        statement.unlink(db, ledger, be)
+        statement.link(db, ledger, be, db.get(JournalLine, ln.id))
+        db.commit()
+        assert db.scalar(select(JournalLine.transaction_id).where(JournalLine.bank_entry_id == be.id)) == typed.id
+    assert _issues() == []

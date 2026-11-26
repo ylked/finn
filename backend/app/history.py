@@ -335,6 +335,7 @@ def _rehome(db: Session, be_id: int, cause: TransactionEvent) -> None:
     from .books.statement import book_line
     from .models import BankEntry, Ledger
 
+    db.flush()
     if db.scalar(select(JournalLine.id).where(JournalLine.bank_entry_id == be_id)) is not None:
         return
     be = db.get(BankEntry, be_id)
@@ -349,6 +350,5 @@ def _rehome(db: Session, be_id: int, cause: TransactionEvent) -> None:
             ev.undone_by = cause.id
             db.flush()
             return
-    db.refresh(be, ["line"])
     book_line(db, db.get(Ledger, be.ledger_id), be, db.info.get("user_id"), allow_match=False)
     db.flush()
