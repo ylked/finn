@@ -161,6 +161,32 @@ can also be linked by hand (from the invoice or from the entry), or recorded wit
 (the bank line reconciles with it later). Several documents can be attached to an invoice or an
 entry (invoice, proof of payment, receipt...).
 
+## Reconciliation, history and closing
+
+The **Rapprochement** page is where the books are proven right against the bank:
+
+- **Accounts:** every account whose statements are imported, how far they go, whether books and
+  statements agree, and what is left to fix (also flagged on the dashboard and in the menu).
+- **Relevés:** the account month by month — coverage (a missing statement shows as a gap in the
+  balances), number of lines, money in / out, statement balance vs books; each imported file opens
+  with its lines and what each was booked as.
+- **Rapprochement:** one month, statement on one side, entries no statement line confirms on the
+  other. Suggested pairs are one click (*Fusionner* keeps your entry and drops the duplicate the
+  import created); otherwise tick one line on each side. A statement line can be unlinked, booked,
+  and an entry marked *hors relevé* when it will never be on that statement.
+- **Registre:** every movement with the running balance next to the bank's balance each day; the
+  first day they disagree is highlighted (a difference carried from an earlier month is shown apart).
+  Movements are dated as on the statement, so value dates do not create false differences.
+- **Clôturer:** once everything agrees, close the account up to the last statement. Entries of that
+  account up to that date can no longer be created, deleted, re-dated or changed on that account
+  (categories stay editable) until the period is reopened.
+
+**History.** Every change to an entry is recorded with who made it — you, the AI, a rule, a receipt,
+an import or a merge — and the entry before and after (entry editor → *Historique*, or the
+**Historique** page for the whole ledger). The latest change of an entry can be undone as long as
+nothing changed since, including deletions. Automatic processes (AI, rules, receipts) never change a
+confirmed entry.
+
 ## How the accounting works
 
 | Concept | Implementation |
