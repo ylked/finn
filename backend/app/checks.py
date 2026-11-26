@@ -21,7 +21,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .accounting import get_setting
-from .importers.service import reconciliation
 from .models import Account, BankEntry, ImportBatch, JournalLine, Ledger, Transaction
 
 STALE_DAYS = 10  # a statement account not imported for longer than this is flagged
@@ -148,3 +147,37 @@ def books_check(db: Session, ledger: Ledger, today: dt.date | None = None) -> di
         for r in rows
     )
     return {"accounts": rows, "errors": errors, "stale": sum(1 for r in rows if r["stale"]), "date": today}
+
+
+def reconciliation(db: Session, account: Account, at: dt.date) -> dict:
+    """Balances of an account at a date: bank view (opening + statement entries) vs ledger view."""
+    opening = Decimal(0)
+    if account.opening_balance is not None and account.opening_date and account.opening_date <= at:
+        opening = account.opening_balance
+    entries_sum = db.scalar(
+        select(func.coalesce(func.sum(BankEntry.amount), 0)).where(
+            BankEntry.account_id == account.id, BankEntry.booking_date <= at
+        )
+    )
+    # books counted the way the statement counts: a line backed by a statement line on that line's
+    # booking date (entries may carry the value date), other lines on their entry's date
+    raw_ledger = db.scalar(
+        select(func.coalesce(func.sum(JournalLine.amount), 0))
+        .join(Transaction)
+        .outerjoin(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
+        .where(JournalLine.account_id == account.id,
+               func.coalesce(BankEntry.booking_date, Transaction.date) <= at)
+    )
+    ledger_bal = Decimal(raw_ledger) if account.type in ("asset", "expense") else -Decimal(raw_ledger)
+    sign = 1 if account.type in ("asset", "expense") else -1
+    unbooked = db.scalar(
+        select(func.count(BankEntry.id))
+        .outerjoin(JournalLine, JournalLine.bank_entry_id == BankEntry.id)
+        .where(BankEntry.account_id == account.id, JournalLine.id.is_(None))
+    )
+    return {
+        "date": at,
+        "statement_balance": opening + sign * Decimal(entries_sum),
+        "ledger_balance": ledger_bal,
+        "unbooked_entries": unbooked,
+    }

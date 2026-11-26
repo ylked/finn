@@ -2,7 +2,6 @@ import io
 import json
 import logging
 import zipfile
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -14,11 +13,13 @@ from ..accounting import next_sibling_code
 from ..auth import Ctx, ctx, writer
 from ..db import get_db
 from ..importers import camt053, csv_import
-from ..importers.service import DuplicateFile, import_entries, reconciliation, sha256
-from ..models import Account, BankEntry, CsvProfile, ImportBatch, Invoice, JournalLine, Transaction
+from ..books import statement
+from ..books.errors import NotFound
+from ..books.statement import DuplicateFile, import_statement, kept_file, keep_file, sha256
+from ..checks import reconciliation
+from ..models import Account, CsvProfile, ImportBatch, JournalLine, Transaction
 from ..schemas import BatchOut, CsvProfileIn, CsvProfileOut
 from ..worker import worker
-from .transactions import _refresh_invoices
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["imports"])
@@ -157,8 +158,8 @@ async def upload(
             with db.begin_nested():
                 if st.currency and acc.currency and st.currency != acc.currency:
                     raise ValueError(f"Currency mismatch: statement {st.currency}, account {acc.currency}")
-                r = import_entries(db, c.ledger, acc, kind="camt053", filename=name, file_hash=h,
-                                   entries=st.entries, statement=st, user_id=c.user.id)
+                r = import_statement(db, c.ledger, acc, kind="camt053", filename=name, file_hash=h,
+                                     rows=st.entries, statement=st, user_id=c.user.id)
             db.commit()
             results.append({"filename": name, "status": "ok", "account_id": acc.id, **r.__dict__})
         except DuplicateFile:
@@ -174,45 +175,22 @@ async def upload(
         else:
             m = _mapping(db, c, profile_id, mapping)
             for name, content in csv_items:
+                errors: list[str] = []
                 try:
-                    entries, errors = csv_import.parse(content, m, target.currency)
+                    rows, errors = csv_import.parse(content, m, target.currency)
                     with db.begin_nested():
-                        r = import_entries(db, c.ledger, target, kind="csv", filename=name,
-                                           file_hash=sha256(content), entries=entries, user_id=c.user.id)
+                        r = import_statement(db, c.ledger, target, kind="csv", filename=name,
+                                             file_hash=sha256(content), rows=rows, user_id=c.user.id)
                     db.commit()
                     r.errors = errors
                     results.append({"filename": name, "status": "ok", "account_id": target.id, **r.__dict__})
                 except DuplicateFile:
-                    results.append({"filename": name, "status": "duplicate", "account_id": target.id})
-                except csv_import.CsvError as e:
-                    results.append({"filename": name, "status": "error", "error": str(e)})
+                    results.append({"filename": name, "status": "duplicate", "account_id": target.id, "errors": errors})
+                except Exception as e:  # savepoint rolled back; keep importing other files
+                    results.append({"filename": name, "status": "error", "error": str(e), "errors": errors})
     db.commit()
     worker.wake()
     return {"results": results, "unknown_ibans": list(unknown.values())}
-
-
-def keep_file(ledger_id: int, name: str, content: bytes) -> Path | None:
-    """Keep every uploaded statement file as received: rows an importer skipped (as the card payments
-    once were) can then be recovered from it. Stored by content hash, so a file is kept once."""
-    from ..config import get_settings
-
-    d = Path(get_settings().upload_dir) / str(ledger_id) / "imports"
-    p = d / (sha256(content) + (Path(name).suffix.lower()[:10] or ".bin"))
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        if not p.exists():
-            p.write_bytes(content)
-        return p
-    except OSError:
-        log.exception("could not keep the imported file %s", name)
-        return None
-
-
-def kept_file(ledger_id: int, file_hash: str) -> Path | None:
-    from ..config import get_settings
-
-    d = Path(get_settings().upload_dir) / str(ledger_id) / "imports"
-    return next(iter(sorted(d.glob(file_hash.split(":")[0] + ".*"))), None) if d.is_dir() else None
 
 
 @router.get("/imports/{batch_id}/file")
@@ -328,38 +306,10 @@ def delete_batch(batch_id: int, c: Ctx = Depends(writer), db: Session = Depends(
     """Remove an import: transactions created from it are deleted, matched manual ones are unlinked."""
     b = db.get(ImportBatch, batch_id)
     if b is None or b.ledger_id != c.ledger.id:
-        raise HTTPException(404, "Import not found")
-    entry_ids = set(db.scalars(select(BankEntry.id).where(BankEntry.batch_id == b.id)))
-    lines = db.scalars(select(JournalLine).where(JournalLine.bank_entry_id.in_(entry_ids or {0}))).all()
-    deleted = unlinked = 0
-    gone: set[int] = set()
-    invoices: set[int] = set()
-    for ln in lines:
-        tx = ln.transaction
-        if tx.id in gone:
-            continue
-        others = [x for x in tx.lines if x.bank_entry_id and x.bank_entry_id not in entry_ids]
-        if tx.source in ("bank", "csv") and not others:
-            for r in tx.receipts:
-                r.transaction_id = None
-                r.status = "unmatched" if r.extracted else "manual"
-            invoices |= {x.invoice_id for x in tx.lines if x.invoice_id}
-            for inv in db.scalars(select(Invoice).where(Invoice.transaction_id == tx.id)):
-                inv.transaction_id = None
-                invoices.add(inv.id)
-            gone.add(tx.id)
-            db.delete(tx)
-            deleted += 1
-        else:
-            ln.bank_entry_id = None
-            unlinked += 1
-    db.flush()
-    db.delete(b)
-    db.flush()
-    _refresh_invoices(db, invoices)
-    # an opening balance from a now-missing statement stays; the user can edit it on the account
+        raise NotFound("Import not found")
+    out = statement.delete_import(db, c.ledger, b)
     db.commit()
-    return {"deleted_transactions": deleted, "unlinked": unlinked}
+    return out
 
 
 # ---------------------------------------------------------------- csv profiles

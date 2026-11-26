@@ -346,7 +346,7 @@ def balance(start: dt.date | None = None, end: dt.date | None = None, scope: str
     Balances use the asset sign (money you have is positive; a credit card balance is negative).
     The projection continues the median monthly change of the last 6 complete months - leaving out
     invoice payments - and subtracts the open invoices on their due dates."""
-    from ..invoices import remaining_many, settled_account
+    from ..books.invoices import remaining_many, settled_account
     from ..models import Invoice
 
     today = dt.date.today()

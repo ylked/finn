@@ -71,14 +71,42 @@ def test_manual_match_unmatch_and_history_undo(client, accounts):
         {"account_id": ln["account_id"], "amount": ln["amount"]} for ln in typed["lines"]]})
     h3 = client.get(f"/api/transactions/{typed['id']}/history").json()
     assert h3[0]["can_undo"] and h3[0]["actor"] == "user"
+    # a rename has no side effect: the statement line's own entry is still there
+    assert client.get(f"/api/transactions/{r2['transaction_id']}").status_code == 200
     client.post(f"/api/history/{h3[0]['id']}/undo")
     assert client.get(f"/api/transactions/{typed['id']}").json()["description"] == "typed"
-    # the rename had matched the statement line again (merging its entry away): the undo gives it back
-    back = client.get(f"/api/transactions/{r2['transaction_id']}")
-    assert back.status_code == 200 and any(ln["bank_entry_id"] == cand["entry_id"] for ln in back.json()["lines"])
     # the ledger-wide audit trail
-    latest = {e["transaction_id"] for e in client.get("/api/history").json()[:2]}
-    assert latest == {typed["id"], r2["transaction_id"]}
+    assert client.get("/api/history").json()[0]["transaction_id"] == typed["id"]
+
+
+def test_undo_of_a_classification_that_merged_a_transfer_half_restores_it(client, accounts):
+    """Classifying an entry as a transfer merges the other statement's half into it; undoing the
+    classification gives that half its entry back (the statement line never stays unbooked)."""
+    import json
+
+    bank = _setup(client, accounts)
+    t = _first_imported(client, bank)
+    bl = next(ln for ln in t["lines"] if ln["account_id"] == bank)
+    amt = Decimal(bl["amount"])  # money out of the bank, e.g. -26.25
+    card = accounts["2051"]["id"]
+    cmap = {"delimiter": ";", "date_column": "Date", "date_format": "%d.%m.%Y", "description_columns": ["Text"],
+            "amount_mode": "single", "amount_column": "Amount"}
+    day = t["date"]
+    row = f"Date;Text;Amount\n{day[8:10]}.{day[5:7]}.{day[:4]};Payment from bank;{-amt}\n".encode()
+    client.post("/api/imports", files={"files": ("card.csv", row)}, data={"account_id": card, "mapping": json.dumps(cmap)})
+    half = client.get("/api/transactions", params={"account_id": card}).json()["items"][0]
+    # classify the bank entry as a payment to the card: the card's half is merged in
+    lines = [{"account_id": ln["account_id"], "amount": ln["amount"], "bank_entry_id": ln["bank_entry_id"]} for ln in t["lines"]]
+    for ln in lines:
+        if ln["account_id"] != bank:
+            ln["account_id"] = card
+    r = client.put(f"/api/transactions/{t['id']}", json={"date": t["date"], "description": t["description"], "lines": lines})
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/transactions/{half['id']}").status_code == 404
+    ev = next(e for e in client.get(f"/api/transactions/{t['id']}/history").json() if e["can_undo"])
+    assert client.post(f"/api/history/{ev['id']}/undo").status_code == 200
+    back = client.get(f"/api/transactions/{half['id']}")
+    assert back.status_code == 200 and any(ln["bank_entry_id"] for ln in back.json()["lines"])
 
 
 def test_closed_period_is_locked(client, accounts):

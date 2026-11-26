@@ -37,7 +37,9 @@ from sqlalchemy.orm import Session
 from starlette.applications import Starlette
 
 from . import schemas
-from .accounting import PAYMENT_KINDS
+from .accounting import AccountingError
+from .books.errors import Conflict, NotFound
+from .history import ConfirmedEntry, PeriodClosed
 from .ai.classify import split_lines
 from .auth import Ctx
 from .config import get_settings
@@ -204,6 +206,8 @@ class _Call:
             self.db.close()
         if isinstance(exc, HTTPException):
             raise ToolError(str(exc.detail)) from exc
+        if isinstance(exc, (AccountingError, Conflict, NotFound, PeriodClosed, ConfirmedEntry)):
+            raise ToolError(str(exc)) from exc
         return False
 
 

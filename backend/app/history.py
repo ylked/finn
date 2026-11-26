@@ -285,13 +285,9 @@ def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
         raise AccountingError("L'écriture a changé depuis : annulation impossible / the entry changed since, cannot undo")
     note = f"Annulation / undo #{ev.id}"
     if ev.action == "created":
-        tx = db.get(Transaction, ev.transaction_id)
-        for r in list(tx.receipts):
-            r.transaction_id = None
-            r.status = "unmatched" if r.extracted else "manual"
-        mark(db, tx, "user", note)
-        db.delete(tx)
-        db.flush()
+        from .books import entries
+
+        entries.delete(db, db.get(Transaction, ev.transaction_id), note=note)
         return None
     b = ev.before
     if ev.action == "deleted":
@@ -322,8 +318,8 @@ def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
 def _rehome(db: Session, be_id: int, cause: TransactionEvent) -> None:
     """A statement line the undone change had taken (by merging its entry away) goes back where it was:
     the merged entry is restored, or the line gets an entry of its own. It never stays unbooked."""
-    from .importers.service import book_entry
-    from .models import Account, BankEntry, Ledger
+    from .books.statement import book_line
+    from .models import BankEntry, Ledger
 
     if db.scalar(select(JournalLine.id).where(JournalLine.bank_entry_id == be_id)) is not None:
         return
@@ -339,6 +335,6 @@ def _rehome(db: Session, be_id: int, cause: TransactionEvent) -> None:
             ev.undone_by = cause.id
             db.flush()
             return
-    book_entry(db, db.get(Ledger, be.ledger_id), db.get(Account, be.account_id), be,
-               db.info.get("user_id"), allow_match=False)
+    db.refresh(be, ["line"])
+    book_line(db, db.get(Ledger, be.ledger_id), be, db.info.get("user_id"), allow_match=False)
     db.flush()

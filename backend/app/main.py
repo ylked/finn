@@ -9,6 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, history
 from .accounting import AccountingError
+from .books.errors import Conflict, NotFound
 from .config import get_settings
 from .db import engine
 from .mcp_server import MCPHost
@@ -81,6 +82,16 @@ for r in (auth.router, accounts.router, merchants.router, transactions.router, i
 @api.exception_handler(history.ConfirmedEntry)
 def _closed(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@api.exception_handler(Conflict)
+def _conflict(request: Request, exc: Exception):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@api.exception_handler(NotFound)
+def _not_found(request: Request, exc: Exception):
+    return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
 @api.exception_handler(AccountingError)

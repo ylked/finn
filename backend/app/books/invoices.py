@@ -34,7 +34,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .accounting import (
+from ..accounting import (
     PAYMENT_KINDS,
     AccountingError,
     LineIn,
@@ -43,9 +43,9 @@ from .accounting import (
     set_lines,
     suspense_account,
 )
-from .matching import similarity, tokens
-from .merchants import Matcher
-from .models import Account, BankEntry, Invoice, JournalLine, Ledger, Transaction
+from ..matching import similarity, tokens
+from ..merchants import Matcher
+from ..models import Account, BankEntry, Invoice, JournalLine, Ledger, Transaction
 
 ZERO = Decimal(0)
 # payments are looked for from a few days before the invoice date up to this long after it
@@ -227,9 +227,12 @@ def _drop_booking(db: Session, inv: Invoice) -> None:
         return
     inv.transaction_id, inv.transaction = None, None
     if tx.source == "invoice" and not any(ln.bank_entry_id for ln in tx.lines):
-        for r in list(tx.receipts):
-            r.transaction = None
-        db.delete(tx)
+        for ln in tx.lines:
+            ln.invoice_id = None
+        db.flush()
+        from . import entries
+
+        entries.delete(db, tx, note="Facture : dette existante, pas de charge / invoice of an existing debt")
     else:  # an entry the user wrote: keep it, just not as this invoice's booking
         for ln in tx.lines:
             if ln.invoice_id == inv.id:

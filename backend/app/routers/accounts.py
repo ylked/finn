@@ -10,7 +10,7 @@ from ..ai.classify import apply_rules_to_unclassified
 from ..auth import Ctx, ctx, writer
 from ..config import get_settings
 from ..db import get_db
-from ..importers.service import redate_bank_transactions
+from ..books.statement import redate
 from ..models import ACCOUNT_KINDS, ACCOUNT_TYPES, Account, ClassificationRule, JournalLine
 from ..schemas import AccountIn, AccountOut, AccountPatch, LedgerSettingsIn, OpeningIn, PersonIn
 
@@ -76,7 +76,7 @@ def patch_ledger(body: LedgerSettingsIn, c: Ctx = Depends(writer), db: Session =
         before = get_setting(c.ledger, "bank_date")
         c.ledger.settings = {**(c.ledger.settings or {}), **body.settings}
         if get_setting(c.ledger, "bank_date") != before:
-            redated = redate_bank_transactions(db, c.ledger)
+            redated = redate(db, c.ledger)
     db.commit()
     return {"ok": True, "settings": c.ledger.settings, "redated": redated}
 
