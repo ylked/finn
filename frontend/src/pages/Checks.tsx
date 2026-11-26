@@ -1,9 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, FileWarning, GitMerge, Info } from 'lucide-react'
-import { useState } from 'react'
+import { CheckCircle2, ChevronRight, Clock, FileWarning, GitMerge, Info } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { TxSheet } from '../components/Tx'
-import { Badge, Money, PageTitle, Spinner, useToast } from '../components/ui'
+import { Badge, Money, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { cls, fmtDate, num } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -28,6 +26,7 @@ export interface AccountCheck {
   last_date: string | null
   days_since: number | null
   stale: boolean
+  reconciled_until: string | null
   balance: { date: string; statement: string; books: string; difference: string; lines_complete: boolean } | null
   gaps: { after: string; before: string; missing_amount: string | null }[]
   unbooked: { entry_id: number; date: string; amount: string; description: string }[]
@@ -52,31 +51,7 @@ export function problems(a: AccountCheck): number {
     + a.gaps.length + a.unbooked_count + a.unbacked_count
 }
 
-export function Checks() {
-  const { t } = useI18n()
-  const q = useChecks()
-  const [open, setOpen] = useState<number | null>(null)
-  if (!q.data) return <Spinner />
-  const d = q.data
-  return (
-    <div className="space-y-4">
-      <PageTitle>{t('nav_checks')}</PageTitle>
-      <p className="text-sm text-slate-500">{t('checks_help')}</p>
-      <div className={cls('card flex items-center gap-3 p-4 text-sm', d.errors ? 'ring-1 ring-red-200 dark:ring-red-900' : '')}>
-        {d.errors ? <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" /> : <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />}
-        <div className="flex-1">
-          <div className="font-medium">{d.errors ? t('checks_errors', { n: d.errors }) : t('checks_ok')}</div>
-          {d.stale > 0 && <div className="text-slate-500">{t('checks_stale', { n: d.stale })}</div>}
-        </div>
-      </div>
-      {!d.accounts.length && <p className="text-sm text-slate-500">{t('checks_none')}</p>}
-      {d.accounts.map((a) => <AccountCard key={a.account_id} a={a} onOpen={setOpen} />)}
-      <TxSheet id={open} onClose={() => { setOpen(null); q.refetch() }} />
-    </div>
-  )
-}
-
-function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: number) => void }) {
+export function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: number) => void }) {
   const { t, locale } = useI18n()
   const n = problems(a)
   const diff = a.balance ? num(a.balance.difference) : 0

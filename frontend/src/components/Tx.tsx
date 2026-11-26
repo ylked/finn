@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { cents, cls, fmtDate, money, num, parseAmount } from '../lib/format'
 import { accountLabel, useAccounts, useRefreshLedger } from '../lib/hooks'
+import { TxHistory } from './History'
 import { useI18n } from '../lib/i18n'
 import type { Account, AccountKind, BankEntry, DocKind, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
@@ -436,6 +437,7 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
 
       {/* invoice this entry records or pays */}
       {!compact && <TxInvoice tx={tx} onChanged={refresh} />}
+      {!compact && <TxHistory txId={tx.id} />}
 
       {/* documents: receipt, invoice, proof of payment... */}
       {!compact && (

@@ -67,7 +67,7 @@ export function Dashboard() {
   const rc = d.receipts
   const receiptsTodo = (rc.unmatched ?? 0) + (rc.manual ?? 0) + (rc.failed ?? 0)
   const todos: ReactNode[] = []
-  if (checks.data?.errors) todos.push(<Todo key="checks" to="/checks" icon={ShieldAlert} tone="red"><b>{t('home_checks', { n: checks.data.errors })}</b></Todo>)
+  if (checks.data?.errors) todos.push(<Todo key="checks" to="/reconcile" icon={ShieldAlert} tone="red"><b>{t('home_checks', { n: checks.data.errors })}</b></Todo>)
   if (inv.overdue_count) todos.push(<Todo key="over" to="/invoices?tab=overdue" icon={AlertTriangle} tone="red"><b>{t('home_overdue', { n: inv.overdue_count })}</b> · <Money value={inv.overdue_total} /></Todo>)
   if (d.to_review || d.unclassified) todos.push(
     <Todo key="rev" to="/review" icon={Sparkles}>

@@ -123,6 +123,7 @@ def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> 
         "account_id": acc.id, "code": acc.code, "name": acc.name, "kind": acc.kind,
         "first_date": first, "last_date": last, "last_import_at": last_import, "days_since": days,
         "stale": days is not None and days > STALE_DAYS,
+        "reconciled_until": acc.reconciled_until,
         "balance": balance,
         "gaps": _gaps(batches),
         "unbooked": [{"entry_id": e.id, "date": e.booking_date, "amount": e.amount, "description": e.description}

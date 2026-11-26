@@ -3,13 +3,15 @@ import { AlertTriangle, CheckCircle2, FileUp, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
-import { Badge, Field, Money, PageTitle, Sheet, useToast } from '../components/ui'
+import { Badge, Chips, Field, Money, PageTitle, Sheet, useToast } from '../components/ui'
+import { TxSheet } from '../components/Tx'
 import { api } from '../lib/api'
 import { cls, fmtDate } from '../lib/format'
 import { useAccounts, useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { BankEntry, Batch, CsvMapping, CsvProfile } from '../lib/types'
 import { problems, useChecks } from './Checks'
+import { FileSheet } from './Reconcile'
 
 const DEFAULT_MAPPING: CsvMapping = {
   delimiter: 'auto',
@@ -311,6 +313,10 @@ function History() {
   const toast = useToast()
   const refresh = useRefreshLedger()
   const { byId } = useAccounts()
+  const [acc, setAcc] = useState('')
+  const [all, setAll] = useState(false)
+  const [file, setFile] = useState<number | null>(null)
+  const [openTx, setOpenTx] = useState<number | null>(null)
   const q = useQuery({ queryKey: ['imports'], queryFn: () => api.get<Batch[]>('/api/imports') })
   const del = useMutation({
     mutationFn: (id: number) => api.del(`/api/imports/${id}`),
@@ -318,14 +324,21 @@ function History() {
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
   if (!q.data?.length) return null
+  const accIds = [...new Set(q.data.map((b) => b.account_id))]
+  const rows = q.data.filter((b) => !acc || String(b.account_id) === acc)
+  const shown = all ? rows : rows.slice(0, 15)
   return (
     <div className="card overflow-hidden">
-      <div className="px-4 pt-4 font-medium">{t('history')}</div>
+      <div className="space-y-2 px-4 pt-4">
+        <div className="font-medium">{t('history')} <span className="text-sm font-normal text-slate-500">({rows.length})</span></div>
+        <p className="text-xs text-slate-500">{t('imports_history_help')}</p>
+        <Chips value={acc} onChange={setAcc} options={[{ value: '', label: t('all') }, ...accIds.map((id) => ({ value: String(id), label: byId.get(id)?.name ?? String(id) }))]} />
+      </div>
       <div className="divide-y divide-slate-100 dark:divide-slate-800">
-        {q.data.map((b) => (
+        {shown.map((b) => (
           <div key={b.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-            <div className="min-w-0 flex-1">
-              <div className="truncate">{b.filename}</div>
+            <button className="min-w-0 flex-1 text-left" onClick={() => setFile(b.id)}>
+              <div className="truncate hover:underline">{b.filename}</div>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                 <span>{byId.get(b.account_id)?.name}</span>
                 <span>· {fmtDate(b.from_date, locale)}{b.to_date && b.to_date !== b.from_date ? ` → ${fmtDate(b.to_date, locale)}` : ''}</span>
@@ -333,7 +346,7 @@ function History() {
                 {b.balance_ok === true && <Badge color="green">{t('balance_ok')}</Badge>}
                 {b.balance_ok === false && <Badge color="red">{t('balance_ko')}: <Money value={b.computed_balance} /> ≠ <Money value={b.closing_balance} /></Badge>}
               </div>
-            </div>
+            </button>
             {b.closing_balance && <Money value={b.closing_balance} className="hidden text-xs md:inline" />}
             <button className="btn-ghost p-1.5 text-slate-400 hover:text-red-600" onClick={() => confirm(t('delete_import_confirm')) && del.mutate(b.id)}>
               <Trash2 className="h-4 w-4" />
@@ -341,6 +354,9 @@ function History() {
           </div>
         ))}
       </div>
+      {rows.length > shown.length && <button className="w-full py-2 text-sm text-slate-500 underline" onClick={() => setAll(true)}>{t('show_all_n', { n: rows.length })}</button>}
+      <FileSheet id={file} onClose={() => setFile(null)} onOpen={(id) => { setFile(null); setOpenTx(id) }} />
+      <TxSheet id={openTx} onClose={() => setOpenTx(null)} />
     </div>
   )
 }
@@ -350,17 +366,17 @@ function Coverage() {
   const q = useChecks()
   if (!q.data?.accounts.length) return null
   return (
-    <Link to="/checks" className="card mb-4 block divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
+    <div className="card mb-4 divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
       {q.data.accounts.map((a) => {
         const n = problems(a)
         return (
-          <div key={a.account_id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+          <Link to={`/reconcile/${a.account_id}`} key={a.account_id} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
             <span className="min-w-0 flex-1 truncate">{a.name}</span>
             <span className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500')}>{t('imported_until', { d: fmtDate(a.last_date, locale) })}</span>
             {n ? <Badge color="red">{t('checks_n_problems', { n })}</Badge> : <Badge color="green">{t('checks_account_ok')}</Badge>}
-          </div>
+          </Link>
         )
       })}
-    </Link>
+    </div>
   )
 }
