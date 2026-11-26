@@ -172,6 +172,8 @@ def batch_entries(batch_id: int, c: Ctx = Depends(ctx), db: Session = Depends(ge
 # ----------------------------------------------------------------------------- reconciliation for a period
 def _candidates_for_line(db: Session, acc: Account, ln: JournalLine, tol: int) -> list[dict]:
     tx = ln.transaction
+    if tx.source == "opening":
+        return []  # an opening balance is not a statement movement
     rows = db.scalars(
         select(BankEntry)
         .where(BankEntry.account_id == acc.id, BankEntry.amount == ln.amount,

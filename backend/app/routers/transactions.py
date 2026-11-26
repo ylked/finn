@@ -365,6 +365,8 @@ def match_candidates(tx_id: int, c: Ctx = Depends(ctx), db: Session = Depends(ge
     included (``merge_with``): linking merges that duplicate in."""
     tx = _load(db, c, tx_id)
     out = []
+    if tx.source == "opening":
+        return out  # an opening balance is not a statement movement
     for ln in tx.lines:
         if ln.bank_entry_id or ln.account.kind == "suspense":
             continue

@@ -191,3 +191,66 @@ def test_unlink_then_link_again_in_one_session(client, accounts):
         db.commit()
         assert db.scalar(select(JournalLine.transaction_id).where(JournalLine.bank_entry_id == be.id)) == typed.id
     assert _issues() == []
+
+
+def _transfer(client, accounts):
+    """A bank payment to the card, booked from both statements and merged into one entry."""
+    import json
+
+    bank = _import(client, accounts)
+    t = _imported(client, bank)[0]
+    amt = next(ln["amount"] for ln in t["lines"] if ln["account_id"] == bank)
+    card = accounts["2051"]["id"]
+    m = {"delimiter": ";", "date_column": "Date", "date_format": "%d.%m.%Y", "description_columns": ["Text"],
+         "amount_mode": "single", "amount_column": "Amount"}
+    day = f"{t['date'][8:10]}.{t['date'][5:7]}.{t['date'][:4]}"
+    client.post("/api/imports", files={"files": ("card.csv", f"Date;Text;Amount\n{day};Payment;{-float(amt)}\n".encode())},
+                data={"account_id": card, "mapping": json.dumps(m)})
+    lines = [{"account_id": card if ln["account_id"] != bank else bank, "amount": ln["amount"],
+              "bank_entry_id": ln["bank_entry_id"]} for ln in t["lines"]]
+    assert client.put(f"/api/transactions/{t['id']}", json={"date": t["date"], "description": "to card", "lines": lines}).status_code == 200
+    tx = client.get(f"/api/transactions/{t['id']}").json()
+    assert sum(1 for ln in tx["lines"] if ln["bank_entry_id"]) == 2
+    return bank, tx
+
+
+def test_reclassify_keeps_both_statement_lines_of_a_transfer(client, accounts):
+    _, tx = _transfer(client, accounts)
+    r = client.post(f"/api/transactions/{tx['id']}/reclassify")
+    assert r.status_code == 409 and "statement" in r.json()["detail"]
+    assert _issues() == []
+
+
+def test_no_statement_link_on_an_opening_balance(client, accounts):
+    bank = _import(client, accounts)
+    opening = client.get("/api/transactions", params={"source": "opening"}).json()["items"][0]
+    assert client.get(f"/api/transactions/{opening['id']}/match-candidates").json() == []
+    first = _imported(client, bank)[0]
+    be = next(ln["bank_entry_id"] for ln in first["lines"] if ln["bank_entry_id"])
+    line = next(ln["id"] for ln in opening["lines"] if ln["account_id"] == bank)
+    assert client.post(f"/api/bank-entries/{be}/link/{line}").status_code in (409, 422)
+
+
+def test_undo_is_not_offered_when_the_statement_line_is_gone(client, accounts):
+    """Unlink a manual match, delete the import: undoing the unlink would point to a deleted line."""
+    bank = _import(client, accounts)
+    first = _imported(client, bank)[0]
+    bl = next(ln for ln in first["lines"] if ln["account_id"] == bank)
+    typed = client.post("/api/transactions", json={"date": first["date"], "description": "typed", "lines": [
+        {"account_id": bank, "amount": bl["amount"]}, {"account_id": accounts["4100"]["id"], "amount": str(-float(bl["amount"]))}]}).json()
+    tl = next(ln for ln in typed["lines"] if ln["account_id"] == bank)
+    client.post(f"/api/bank-entries/{bl['bank_entry_id']}/link/{tl['id']}")
+    client.post("/api/reconcile/unmatch", json={"entry_id": bl["bank_entry_id"]})
+    for b in client.get("/api/imports").json():
+        client.delete(f"/api/imports/{b['id']}")
+    unlink = next(e for e in client.get(f"/api/transactions/{typed['id']}/history").json() if "déliée" in e["summary"])
+    assert unlink["can_undo"] is False
+    assert client.post(f"/api/history/{unlink['id']}/undo").status_code in (409, 422)
+
+
+def test_changing_the_bank_date_setting_is_recorded(client, accounts):
+    bank = _import(client, accounts)
+    r = client.patch("/api/ledger", json={"settings": {"bank_date": "booking"}}).json()
+    assert r["redated"] >= 1
+    redated = [e for e in client.get("/api/history").json() if e["action"] == "changed" and "date" in e["summary"]]
+    assert len(redated) == r["redated"]

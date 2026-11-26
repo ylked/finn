@@ -136,9 +136,16 @@ def reclassify(db: Session, ledger: Ledger, tx: Transaction) -> Transaction:
     src, _ = counter_and_suspense(tx)
     if src is None:
         raise AccountingError("Only transactions with a payment account can be re-classified")
+    if any(ln.invoice_id for ln in tx.lines):
+        raise Conflict("This entry books or pays an invoice; unlink it from the invoice first")
+    # statement-backed lines stay (the payment side, or both halves of a transfer); the rest goes to suspense
+    kept = [ln for ln in tx.lines if ln.bank_entry_id] or [src]
+    rest = -sum((ln.amount for ln in kept), Decimal(0))
+    if rest == 0:
+        raise Conflict("Both sides of this entry come from statements: nothing to classify")
     susp = suspense_account(db, ledger.id)
-    set_lines(db, tx, [LineIn(src.account_id, src.amount, src.memo, src.orig_amount, src.orig_currency,
-                              src.bank_entry_id), LineIn(susp.id, -src.amount)])
+    set_lines(db, tx, [LineIn(ln.account_id, ln.amount, ln.memo, ln.orig_amount, ln.orig_currency, ln.bank_entry_id)
+                       for ln in kept] + [LineIn(susp.id, rest)])
     tx.state, tx.ai_status, tx.ai_attempts, tx.ai_reason = "unclassified", "pending", 0, None
     return tx
 
