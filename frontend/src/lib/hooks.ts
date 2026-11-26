@@ -17,7 +17,7 @@ export function useAccounts() {
 export function useRefreshLedger() {
   const qc = useQueryClient()
   return () => {
-    for (const k of ['transactions', 'transaction', 'accounts', 'dashboard', 'stats', 'reports', 'imports', 'receipts', 'unbooked', 'receivables', 'invoices', 'insights'])
+    for (const k of ['transactions', 'transaction', 'accounts', 'dashboard', 'stats', 'reports', 'imports', 'receipts', 'unbooked', 'receivables', 'invoices', 'insights', 'checks', 'reconciliation'])
       qc.invalidateQueries({ queryKey: [k] })
   }
 }

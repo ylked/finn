@@ -10,6 +10,7 @@ import { TransactionPage } from './pages/TransactionPage'
 import { NewEntry } from './pages/NewEntry'
 import { Review } from './pages/Review'
 import { Imports } from './pages/Imports'
+import { Checks } from './pages/Checks'
 import { Receipts } from './pages/Receipts'
 import { Accounts } from './pages/Accounts'
 import { Reports } from './pages/Reports'
@@ -50,6 +51,7 @@ export function App() {
           <Route path="transactions/:id" element={<TransactionPage />} />
           <Route path="new" element={<NewEntry />} />
           <Route path="imports" element={<Imports />} />
+          <Route path="checks" element={<Checks />} />
           <Route path="receipts" element={<Receipts />} />
           <Route path="invoices" element={<Invoices />} />
           <Route path="accounts" element={<Accounts />} />

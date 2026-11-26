@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
 import { BulkBar, TxRow, TxSheet, useSelection, useTxView } from '../components/Tx'
-import { Empty, Money, PageTitle, SearchInput, Spinner } from '../components/ui'
+import { Chips, Empty, Money, PageTitle, SearchInput, Spinner } from '../components/ui'
 import { api, qs } from '../lib/api'
 import { fmtDate } from '../lib/format'
 import { useAccounts } from '../lib/hooks'
@@ -28,6 +28,7 @@ export function Transactions() {
     date_from: sp.get('date_from'),
     date_to: sp.get('date_to'),
     unreconciled: sp.get('unreconciled') === '1',
+    source: sp.get('source'),
   }
   const set = (k: string, v: string | null) => {
     const n = new URLSearchParams(sp)
@@ -102,6 +103,19 @@ export function Transactions() {
           </label>
         </div>
       )}
+      <div className="mb-2">
+        <Chips
+          value={params.source ?? ''}
+          onChange={(v) => set('source', v || null)}
+          options={[
+            { value: '', label: t('origin_all') },
+            { value: 'imported', label: t('origin_imported') },
+            { value: 'manual', label: t('origin_manual') },
+            { value: 'receipt', label: t('origin_receipt') },
+            { value: 'invoice', label: t('origin_invoice') },
+          ]}
+        />
+      </div>
       <div className="mb-2 text-xs text-slate-500">{total} {t('transactions').toLowerCase()}</div>
       {q.isLoading ? (
         <Spinner />

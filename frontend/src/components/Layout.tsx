@@ -1,16 +1,18 @@
-import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings } from 'lucide-react'
+import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings, ShieldCheck } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useI18n, type Key } from '../lib/i18n'
 import { cls } from '../lib/format'
+import { useChecks } from '../pages/Checks'
 
 const items: { to: string; key: Key; icon: typeof Home }[] = [
   { to: '/', key: 'nav_dashboard', icon: Home },
   { to: '/review', key: 'nav_review', icon: CheckCheck },
   { to: '/transactions', key: 'nav_transactions', icon: List },
   { to: '/new', key: 'nav_new', icon: Plus },
+  { to: '/checks', key: 'nav_checks', icon: ShieldCheck },
   { to: '/insights', key: 'nav_insights', icon: PieChart },
   { to: '/invoices', key: 'nav_invoices', icon: FileText },
   { to: '/imports', key: 'nav_imports', icon: FileUp },
@@ -34,6 +36,7 @@ export function Layout() {
   const { t } = useI18n()
   const me = useMe()
   const count = useReviewCount()
+  const checkErrors = useChecks().data?.errors ?? 0
   const loc = useLocation()
   const mobileTabs = [items[0], items[1], items[3], items[2]]
   const moreActive = !mobileTabs.some((i) => (i.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(i.to)))
@@ -60,6 +63,7 @@ export function Layout() {
               <Icon className="h-4 w-4" />
               <span className="flex-1">{t(key)}</span>
               {key === 'nav_review' && count > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>}
+              {key === 'nav_checks' && checkErrors > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{checkErrors}</span>}
             </NavLink>
           ))}
         </nav>

@@ -69,6 +69,7 @@ export interface Transaction {
   receipts: { id: number; filename: string; mime_type: string; status: string; kind: DocKind }[]
   reconciled: boolean
   reconcilable: boolean
+  off_statement?: boolean
   merchant: MerchantBrief | null
   merchant_locked: boolean
   stats_hidden: boolean

@@ -136,6 +136,8 @@ class Transaction(TimestampMixin, Base):
     merchant_locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # left out of the insights lists (largest expenses, merchants); totals still count it
     stats_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # the user confirmed this entry will not appear on the statements of the accounts it touches
+    off_statement: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     merchant: Mapped[Merchant | None] = relationship()
     lines: Mapped[list[JournalLine]] = relationship(

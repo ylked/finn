@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, Banknote, Bot, CircleHelp, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
+import { ArrowRightLeft, Banknote, Bot, CircleHelp, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, ScanLine, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, PenLine, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -129,7 +129,7 @@ export function StateBadge({ tx }: { tx: Transaction }) {
 
 /** `raw`: title with the statement name ("Migros M Dorigny") instead of the merchant, e.g. on a merchant's page. */
 export function TxRow({ tx, onClick, selected, onSelect, raw = false, view }: { tx: Transaction; onClick?: () => void; selected?: boolean; onSelect?: (v: boolean) => void; raw?: boolean; view?: TxView }) {
-  const { locale } = useI18n()
+  const { t, locale } = useI18n()
   const amt = txAmount(tx, view)
   const neutral = !viewLines(tx, view) && isNeutral(tx)
   return (
@@ -145,7 +145,8 @@ export function TxRow({ tx, onClick, selected, onSelect, raw = false, view }: { 
             {tx.receipts.length > 0 && <Paperclip className="h-3 w-3 shrink-0" />}
             {tx.invoice && <FileText className="h-3 w-3 shrink-0" />}
             {tx.stats_hidden && <EyeOff className="h-3 w-3 shrink-0" />}
-            {!tx.reconciled && tx.source === 'manual' && tx.reconcilable && <Link2 className="h-3 w-3 shrink-0 text-amber-500" />}
+            {(tx.source === 'manual' || tx.source === 'receipt') && <span title={t(`source_${tx.source}`)}>{tx.source === 'manual' ? <PenLine className="h-3 w-3 shrink-0" /> : <ScanLine className="h-3 w-3 shrink-0" />}</span>}
+            {!tx.reconciled && tx.reconcilable && !tx.off_statement && tx.source !== 'bank' && tx.source !== 'csv' && <span title={t('not_reconciled')}><Link2 className="h-3 w-3 shrink-0 text-amber-500" /></span>}
             <span className="truncate">{counterLabel(tx, view)}</span>
           </div>
         </div>
@@ -264,6 +265,11 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
     onSuccess: (_, hidden) => { toast(hidden ? t('stats_hidden_on') : t('stats_hidden_off')); refresh() },
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
+  const offStatement = useMutation({
+    mutationFn: (value: boolean) => api.put(`/api/transactions/${tx.id}/off-statement`, { value }),
+    onSuccess: () => refresh(),
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
   const isExpense = tx.lines.some((l) => byId.get(l.account_id)?.type === 'expense' && num(l.amount) > 0)
 
   const bankEntries = tx.bank_entries ?? []
@@ -275,7 +281,13 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
         <Badge>{t(`source_${tx.source}`)}</Badge>
         <StateBadge tx={tx} />
         {tx.state === 'confirmed' && <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('state_confirmed')}</Badge>}
-        {tx.reconcilable && (tx.reconciled ? <Badge color="blue"><Link2 className="h-3 w-3" /> {t('reconciled')}</Badge> : <Badge color="amber">{t('not_reconciled')}</Badge>)}
+        {tx.reconcilable && (tx.off_statement
+          ? <button onClick={() => offStatement.mutate(false)} title={t('checks_off_help')}><Badge color="gray">{t('checks_off')} ✕</Badge></button>
+          : tx.reconciled ? <Badge color="blue"><Link2 className="h-3 w-3" /> {t('reconciled')}</Badge>
+          : <>
+              <Badge color="amber">{t('not_reconciled')}</Badge>
+              <button className="text-slate-500 underline" onClick={() => offStatement.mutate(true)} title={t('checks_off_help')}>{t('checks_off')}</button>
+            </>)}
         <span className="text-slate-400">#{tx.id}</span>
       </div>
 
