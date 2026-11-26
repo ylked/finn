@@ -76,6 +76,18 @@ def _covered(batches: list[ImportBatch], start: dt.date, end: dt.date) -> dt.dat
     return min(reach, end) if reach >= start else None
 
 
+def _month_covered(batches: list[ImportBatch], has_balance: bool, gaps: list[dict], start: dt.date,
+                   stop: dt.date) -> dt.date | None:
+    """Up to which date [start, stop] is covered. With balances, statements only exist on days with
+    movements: coverage is broken only by a balance that does not follow (a gap)."""
+    if not has_balance:
+        return _covered(batches, start, stop)
+    hole = min((g["after"] for g in gaps if g["before"] >= start and g["after"] <= stop), default=None)
+    if hole is not None:
+        return hole if hole >= start else None
+    return stop
+
+
 # ----------------------------------------------------------------------------- statements by month
 @router.get("/accounts/{account_id}/statements")
 def statements(account_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
@@ -110,7 +122,7 @@ def statements(account_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get
         stop = min(end, last)
         rec = reconciliation(db, acc, stop)
         prev = reconciliation(db, acc, start - dt.timedelta(days=1))
-        covered = _covered(batches, max(start, first), stop)
+        covered = _month_covered(batches, has_balance, gaps, max(start, first), stop)
         diff = rec["ledger_balance"] - rec["statement_balance"]
         months.append({
             "month": f"{cur:%Y-%m}", "start": start, "end": end,
@@ -240,7 +252,7 @@ def reconcile(account_id: int, start: dt.date | None = None, end: dt.date | None
         "account": {"id": acc.id, "code": acc.code, "name": acc.name, "kind": acc.kind, "type": acc.type,
                     "reconciled_until": acc.reconciled_until},
         "start": start, "end": end, "statement_until": stop, "has_balance": has_balance,
-        "covered_until": _covered(batches, start, stop) if stop and stop >= start else None,
+        "covered_until": _month_covered(batches, has_balance, _gaps(batches), start, stop) if stop and stop >= start else None,
         "opening": {"statement": open_["statement_balance"] if has_balance else None, "books": open_["ledger_balance"]},
         "closing": {"statement": close["statement_balance"] if close and has_balance else None,
                     "books": close["ledger_balance"] if close else None,
@@ -338,8 +350,14 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
             if stmt[d] or books[d]:
                 days.append({"date": d, "statement": s_bal, "books": b_bal, "difference": b_bal - s_bal})
             d += dt.timedelta(days=1)
-    first_diff = next((x["date"] for x in days if x["difference"] != 0), None)
-    return {"account_id": acc.id, "start": start, "end": end, "opening": opening,
+    # where a difference appears (or changes): a difference carried from before the period is reported apart
+    opening_diff = (opening - reconciliation(db, acc, start - dt.timedelta(days=1))["statement_balance"]) if has_balance else ZERO
+    prev, first_diff = opening_diff, None
+    for x in days:
+        if x["difference"] != prev:
+            first_diff = x["date"]
+            break
+    return {"account_id": acc.id, "start": start, "end": end, "opening": opening, "opening_difference": opening_diff,
             "rows": out, "days": days, "first_difference": first_diff, "has_balance": has_balance}
 
 

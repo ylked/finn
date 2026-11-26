@@ -244,10 +244,14 @@ def reconciliation(db: Session, account: Account, at: dt.date) -> dict:
             BankEntry.account_id == account.id, BankEntry.booking_date <= at
         )
     )
+    # books counted the way the statement counts: a line backed by a statement line on that line's
+    # booking date (entries may carry the value date), other lines on their entry's date
     raw_ledger = db.scalar(
         select(func.coalesce(func.sum(JournalLine.amount), 0))
         .join(Transaction)
-        .where(JournalLine.account_id == account.id, Transaction.date <= at)
+        .outerjoin(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
+        .where(JournalLine.account_id == account.id,
+               func.coalesce(BankEntry.booking_date, Transaction.date) <= at)
     )
     ledger_bal = Decimal(raw_ledger) if account.type in ("asset", "expense") else -Decimal(raw_ledger)
     sign = 1 if account.type in ("asset", "expense") else -1
