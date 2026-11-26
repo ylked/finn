@@ -84,6 +84,11 @@ def _closed(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
+@api.exception_handler(history.MissingActor)
+def _no_actor(request: Request, exc: Exception):
+    return JSONResponse({"detail": str(exc)}, status_code=500)
+
+
 @api.exception_handler(Conflict)
 def _conflict(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=409)

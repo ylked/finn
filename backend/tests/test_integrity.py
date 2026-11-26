@@ -113,3 +113,29 @@ def test_life_cycle_keeps_the_books_consistent(client, accounts):
     _import(client, accounts)
     step("imported again")
     assert json.dumps(_issues(strict=False)) == "[]"
+
+
+def test_a_change_without_declared_actor_is_refused(client, accounts):
+    """Scripts and jobs must say who they act for: the history never guesses."""
+    import datetime as dt
+
+    import pytest
+
+    from app.books import entries
+    from app.accounting import LineIn
+    from app.history import MissingActor, act
+    from app.models import Ledger
+
+    lines = lambda: [LineIn(accounts["1020"]["id"], -5), LineIn(accounts["4100"]["id"], 5)]  # noqa: E731
+    with SessionLocal() as db:
+        ledger = db.get(Ledger, db.execute(text("SELECT id FROM ledgers")).scalar())
+        entries.create(db, ledger, date=dt.date(2026, 1, 3), description="script", lines=lines())
+        with pytest.raises(MissingActor):
+            db.commit()
+        db.rollback()
+        act(db, "maintenance", note="Fait par un script / done by a script")
+        tx = entries.create(db, ledger, date=dt.date(2026, 1, 3), description="script", lines=lines())
+        db.commit()
+        tid = tx.id
+    ev = client.get(f"/api/transactions/{tid}/history").json()[0]
+    assert ev["actor"] == "maintenance" and ev["summary"].startswith("Fait par un script")

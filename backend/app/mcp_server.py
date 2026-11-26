@@ -39,7 +39,7 @@ from starlette.applications import Starlette
 from . import schemas
 from .accounting import AccountingError
 from .books.errors import Conflict, NotFound
-from .history import ConfirmedEntry, PeriodClosed
+from .history import ConfirmedEntry, PeriodClosed, act
 from .ai.classify import split_lines
 from .auth import Ctx
 from .config import get_settings
@@ -179,6 +179,7 @@ def _ctx(db: Session, write: bool = False) -> Ctx:
         raise ToolError("No access to this ledger")
     role = m.role if claims.get("write") else "viewer"
     c = Ctx(user=user, ledger=db.get(Ledger, m.ledger_id), role=role)
+    act(db, "assistant", user_id=user.id)  # changes made through MCP tools are the assistant's
     if write and not c.can_write:
         raise ToolError("This token is read-only. Create a token with write access in Finn > Settings.")
     return c

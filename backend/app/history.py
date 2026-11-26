@@ -10,9 +10,10 @@ without leaving a trace:
 - ``before_commit``: the entry as it is now (``after``) is compared with ``before``; when they differ
   an event is written — unless the change touches a closed period, which is refused.
 
-Who: the session's default actor (``db.info["actor"]``: "user" for API requests, set otherwise by
-the worker), or a per-entry ``mark(db, tx, actor, note)`` by the code that changes it
-(AI, rule, receipt, import, merge, invoice).
+Who: never guessed. Each entry point declares the session's actor with ``act(db, actor)`` — "user"
+(browser, personal token), "assistant" (MCP tools), "ai" / "receipt" (background worker), or whatever a
+maintenance script states — and operations can refine it per entry with ``mark(db, tx, actor, note)``
+(rule, import, merge, invoice). A commit that changes an entry with no declared actor is refused.
 
 Closed periods: an account reconciled up to a date (``Account.reconciled_until``) cannot have
 entries on or before that date created, deleted, re-dated or changed on that account (amount,
@@ -87,8 +88,17 @@ def mark(db: Session, tx: Transaction, actor: str | None = None, note: str | Non
         m["notes"].append(note)
 
 
-def actor_of(db: Session) -> str:
-    return db.info.get("actor", "user")
+class MissingActor(RuntimeError):
+    """An entry was changed by code that did not say who it acts for."""
+
+
+def act(db: Session, actor: str, *, user_id: int | None = None, note: str | None = None) -> None:
+    """Declare who the session's changes are made by (and optionally why, for every entry changed)."""
+    db.info["actor"] = actor
+    if user_id is not None:
+        db.info["user_id"] = user_id
+    if note:
+        db.info["actor_note"] = note
 
 
 # ----------------------------------------------------------------------------- session hooks
@@ -203,7 +213,8 @@ def _before_commit(session: Session) -> None:
         return
     session.flush()
     marks = h["marks"]
-    default = actor_of(session)
+    default = session.info.get("actor")
+    session_note = session.info.get("actor_note")
     user_id = session.info.get("user_id")
     items: list[tuple[int, dict | None, Transaction | None]] = [(tid, v[1], v[2] if len(v) > 2 else None)
                                                                for tid, v in h["before"].items() if v[0] == "ok"]
@@ -217,13 +228,16 @@ def _before_commit(session: Session) -> None:
                 continue
             m = marks.get(id(obj)) if obj is not None else None
             actor = (m and m["actor"]) or default
+            if not actor:
+                raise MissingActor(f"Entry #{tid} changed without a declared actor (history.act)")
             _check_closed(session, before, after)
             if actor in AUTOMATIC and before is not None and before["state"] == "confirmed":
                 raise ConfirmedEntry(f"Écriture #{tid} confirmée : un traitement automatique ({actor}) ne peut pas la modifier")
             ledger_id = (after or before)["ledger_id"]
             summary = _summary(session, before, after)
-            if m and m["notes"]:
-                summary = " · ".join(m["notes"]) + (" — " + summary if summary else "")
+            notes = ([session_note] if session_note else []) + (m["notes"] if m else [])
+            if notes:
+                summary = " · ".join(notes) + (" — " + summary if summary else "")
             events.append(TransactionEvent(ledger_id=ledger_id, transaction_id=tid, actor=actor, user_id=user_id,
                                            action="created" if before is None else "deleted" if after is None else "changed",
                                            summary=summary[:2000], before=before, after=after))
