@@ -7,11 +7,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth
+from . import auth, history
+from .accounting import AccountingError
 from .config import get_settings
 from .db import engine
 from .mcp_server import MCPHost
-from .routers import accounts, imports, inbox, insights, invoices, merchants, receipts, reports, tokens, transactions
+from .routers import accounts, imports, inbox, insights, invoices, merchants, receipts, reconcile, reports, tokens, transactions
 from .worker import worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -72,8 +73,19 @@ api.add_middleware(
 )
 
 for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
-          reports.router, insights.router, invoices.router, tokens.router, inbox.router):
+          reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router):
     api.include_router(r)
+
+
+@api.exception_handler(history.PeriodClosed)
+@api.exception_handler(history.ConfirmedEntry)
+def _closed(request: Request, exc: Exception):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@api.exception_handler(AccountingError)
+def _accounting(request: Request, exc: AccountingError):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
 @api.get("/api/health")

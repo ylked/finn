@@ -1,0 +1,310 @@
+"""Entry history, undo and closed (reconciled) periods.
+
+Every change to an entry — its lines, state, date, description, "off statement" flag, creation or
+deletion — is recorded in ``transaction_events`` with who did it (``actor``) and the entry before and
+after. This is done centrally, from the SQLAlchemy session, so no code path can change an entry
+without leaving a trace:
+
+- ``before_flush``: the first time an entry is touched in a session, its state as stored in the
+  database is captured (``before``);
+- ``before_commit``: the entry as it is now (``after``) is compared with ``before``; when they differ
+  an event is written — unless the change touches a closed period, which is refused.
+
+Who: the session's default actor (``db.info["actor"]``: "user" for API requests, set otherwise by
+the worker), or a per-entry ``mark(db, tx, actor, note)`` by the code that changes it
+(AI, rule, receipt, import, merge, invoice).
+
+Closed periods: an account reconciled up to a date (``Account.reconciled_until``) cannot have
+entries on or before that date created, deleted, re-dated or changed on that account (amount,
+statement link, off-statement flag) until the period is reopened. Automatic processes (AI, rules,
+receipts) never change confirmed entries either.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
+from .models import Account, JournalLine, Transaction, TransactionEvent
+
+AUTOMATIC = {"ai", "rule", "receipt"}  # may never change a confirmed entry
+
+
+class PeriodClosed(ValueError):
+    """A change would modify a reconciled (closed) period."""
+
+
+class ConfirmedEntry(ValueError):
+    """An automatic process tried to change a confirmed entry."""
+
+
+# ----------------------------------------------------------------------------- snapshots
+def _snap_db(db: Session, tx_id: int) -> dict | None:
+    """The entry as stored in the database (plain columns: not the in-memory, possibly modified objects)."""
+    row = db.execute(
+        select(Transaction.date, Transaction.description, Transaction.state, Transaction.source,
+               Transaction.off_statement, Transaction.ledger_id).where(Transaction.id == tx_id)
+    ).first()
+    if row is None:
+        return None
+    lines = db.execute(
+        select(JournalLine.account_id, JournalLine.amount, JournalLine.memo, JournalLine.bank_entry_id,
+               JournalLine.invoice_id, JournalLine.orig_amount, JournalLine.orig_currency)
+        .where(JournalLine.transaction_id == tx_id)
+        .order_by(JournalLine.position, JournalLine.id)
+    ).all()
+    return {
+        "date": row.date.isoformat(), "description": row.description, "state": row.state, "source": row.source,
+        "off_statement": bool(row.off_statement), "ledger_id": row.ledger_id,
+        "lines": [{"account_id": x.account_id, "amount": str(x.amount), "memo": x.memo, "bank_entry_id": x.bank_entry_id,
+                   "invoice_id": x.invoice_id, "orig_amount": str(x.orig_amount) if x.orig_amount is not None else None,
+                   "orig_currency": x.orig_currency} for x in lines],
+    }
+
+
+def _key(s: dict | None) -> tuple | None:
+    """What counts as a change (memo and invoice links included, order of lines not)."""
+    if s is None:
+        return None
+    lines = sorted((x["account_id"], x["amount"], x["memo"] or "", x["bank_entry_id"] or 0, x["invoice_id"] or 0)
+                   for x in s["lines"])
+    return (s["date"], s["description"], s["state"], s["off_statement"], tuple(lines))
+
+
+def _info(db: Session) -> dict:
+    return db.info.setdefault("history", {"before": {}, "new": [], "marks": {}})
+
+
+def mark(db: Session, tx: Transaction, actor: str | None = None, note: str | None = None) -> None:
+    """Say who is changing ``tx`` and why (the latest mark wins; notes accumulate)."""
+    m = _info(db)["marks"].setdefault(id(tx), {"actor": None, "notes": []})
+    if actor:
+        m["actor"] = actor
+    if note and note not in m["notes"]:
+        m["notes"].append(note)
+
+
+def actor_of(db: Session) -> str:
+    return db.info.get("actor", "user")
+
+
+# ----------------------------------------------------------------------------- session hooks
+def _touched(session: Session) -> set[Transaction]:
+    txs: set[Transaction] = set()
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if isinstance(obj, Transaction):
+            txs.add(obj)
+        elif isinstance(obj, JournalLine):
+            t = obj.__dict__.get("transaction")
+            if t is not None:
+                txs.add(t)
+            elif obj.transaction_id:
+                _info(session)["before"].setdefault(obj.transaction_id, ("pending", None))
+    return txs
+
+
+@event.listens_for(Session, "before_flush")
+def _before_flush(session: Session, flush_context, instances) -> None:
+    if session.info.get("history_off"):
+        return
+    h = _info(session)
+    with session.no_autoflush:
+        for tx in _touched(session):
+            if tx.id is None or tx in session.new or any(tx is n for n in h["new"]):
+                if tx not in h["new"]:
+                    h["new"].append(tx)
+                continue
+            cur = h["before"].get(tx.id)
+            if cur is None or cur[0] == "pending":
+                h["before"][tx.id] = ("ok", _snap_db(session, tx.id), tx)
+        # lines touched without their entry loaded
+        for tid, v in list(h["before"].items()):
+            if v[0] == "pending":
+                h["before"][tid] = ("ok", _snap_db(session, tid), None)
+
+
+def _accounts(db: Session, ids: set[int]) -> dict[int, Account]:
+    return {a.id: a for a in db.scalars(select(Account).where(Account.id.in_(ids or {0})))} if ids else {}
+
+
+def _check_closed(db: Session, before: dict | None, after: dict | None) -> None:
+    """Refuse a change that modifies a closed (reconciled) period of an account."""
+    snaps = [s for s in (before, after) if s]
+    ids = {x["account_id"] for s in snaps for x in s["lines"]}
+    accs = {i: a for i, a in _accounts(db, ids).items() if a.reconciled_until}
+    if not accs:
+        return
+
+    def on(s: dict | None, aid: int) -> tuple:
+        if not s:
+            return ()
+        return tuple(sorted((x["amount"], x["bank_entry_id"] or 0) for x in s["lines"] if x["account_id"] == aid)) + (
+            s["off_statement"],)
+
+    for aid, a in accs.items():
+        dates = [dt.date.fromisoformat(s["date"]) for s in snaps if any(x["account_id"] == aid for x in s["lines"])]
+        if not dates or min(dates) > a.reconciled_until:
+            continue
+        moved = before and after and before["date"] != after["date"]
+        if before is None or after is None or moved or on(before, aid) != on(after, aid):
+            raise PeriodClosed(
+                f"{a.code} {a.name} est rapproché jusqu'au {a.reconciled_until:%d.%m.%Y} : rouvrez la période pour "
+                f"modifier cette écriture / reconciled up to {a.reconciled_until}: reopen the period first")
+
+
+def _summary(db: Session, before: dict | None, after: dict | None) -> str:
+    if before is None:
+        return "Créée / created"
+    if after is None:
+        return "Supprimée / deleted"
+    parts = []
+    ids = {x["account_id"] for s in (before, after) for x in s["lines"]}
+    accs = _accounts(db, ids)
+    name = lambda i: f"{accs[i].code} {accs[i].name}" if i in accs else str(i)  # noqa: E731
+    b = {(x["account_id"], x["amount"]) for x in before["lines"]}
+    a = {(x["account_id"], x["amount"]) for x in after["lines"]}
+    if b != a:
+        gone = sorted(b - a)
+        new = sorted(a - b)
+        if gone:
+            parts.append("− " + ", ".join(f"{name(i)} {amt}" for i, amt in gone))
+        if new:
+            parts.append("+ " + ", ".join(f"{name(i)} {amt}" for i, amt in new))
+    bl = {x["bank_entry_id"] for x in before["lines"] if x["bank_entry_id"]}
+    al = {x["bank_entry_id"] for x in after["lines"] if x["bank_entry_id"]}
+    if al - bl:
+        parts.append("ligne de relevé liée / statement line linked")
+    if bl - al:
+        parts.append("ligne de relevé déliée / statement line unlinked")
+    if before["state"] != after["state"]:
+        parts.append(f"{before['state']} → {after['state']}")
+    if before["date"] != after["date"]:
+        parts.append(f"date {before['date']} → {after['date']}")
+    if before["description"] != after["description"]:
+        parts.append("libellé / description")
+    if before["off_statement"] != after["off_statement"]:
+        parts.append("hors relevé" if after["off_statement"] else "plus hors relevé / back on statement")
+    if not parts and before["lines"] != after["lines"]:
+        parts.append("notes de ligne / line memos")
+    return " · ".join(parts)
+
+
+@event.listens_for(Session, "before_commit")
+def _before_commit(session: Session) -> None:
+    if session.info.get("history_off"):
+        return
+    h = session.info.get("history")
+    if not h or not (h["before"] or h["new"]):
+        return
+    session.flush()
+    marks = h["marks"]
+    default = actor_of(session)
+    user_id = session.info.get("user_id")
+    items: list[tuple[int, dict | None, Transaction | None]] = [(tid, v[1], v[2] if len(v) > 2 else None)
+                                                               for tid, v in h["before"].items() if v[0] == "ok"]
+    items += [(tx.id, None, tx) for tx in h["new"] if tx.id is not None and tx.id not in h["before"]]
+    events = []
+    session.info["history_off"] = True
+    try:
+        for tid, before, obj in items:
+            after = _snap_db(session, tid)
+            if _key(before) == _key(after):
+                continue
+            m = marks.get(id(obj)) if obj is not None else None
+            actor = (m and m["actor"]) or default
+            _check_closed(session, before, after)
+            if actor in AUTOMATIC and before is not None and before["state"] == "confirmed":
+                raise ConfirmedEntry(f"Écriture #{tid} confirmée : un traitement automatique ({actor}) ne peut pas la modifier")
+            ledger_id = (after or before)["ledger_id"]
+            summary = _summary(session, before, after)
+            if m and m["notes"]:
+                summary = " · ".join(m["notes"]) + (" — " + summary if summary else "")
+            events.append(TransactionEvent(ledger_id=ledger_id, transaction_id=tid, actor=actor, user_id=user_id,
+                                           action="created" if before is None else "deleted" if after is None else "changed",
+                                           summary=summary[:2000], before=before, after=after))
+        session.add_all(events)
+        session.flush()
+    finally:
+        session.info["history_off"] = False
+        session.info.pop("history", None)
+
+
+@event.listens_for(Session, "after_rollback")
+def _after_rollback(session: Session) -> None:
+    session.info.pop("history", None)
+    session.info["history_off"] = False
+
+
+# ----------------------------------------------------------------------------- undo
+def can_undo(db: Session, ev: TransactionEvent) -> bool:
+    if ev.action == "created":
+        cur = _snap_db(db, ev.transaction_id)
+        return cur is not None and _key(cur) == _key(ev.after) and not any(x["bank_entry_id"] for x in cur["lines"])
+    if ev.action == "changed":
+        if _key(_snap_db(db, ev.transaction_id)) != _key(ev.after):
+            return False
+        # the statement lines it had must not be held by another entry now
+        ids = [x["bank_entry_id"] for x in ev.before["lines"] if x["bank_entry_id"]]
+        return not ids or db.scalar(select(JournalLine.id).where(
+            JournalLine.bank_entry_id.in_(ids), JournalLine.transaction_id != ev.transaction_id).limit(1)) is None
+    if ev.action == "deleted":
+        return _snap_db(db, ev.transaction_id) is None and _bank_lines_free(db, ev.before)
+    return False
+
+
+def _bank_lines_free(db: Session, s: dict) -> bool:
+    from .models import BankEntry
+
+    ids = [x["bank_entry_id"] for x in s["lines"] if x["bank_entry_id"]]
+    if not ids:
+        return True
+    return db.scalar(select(JournalLine.id).where(JournalLine.bank_entry_id.in_(ids)).limit(1)) is None \
+        and len(db.scalars(select(BankEntry.id).where(BankEntry.id.in_(ids))).all()) == len(ids)
+
+
+def _lines(s: dict):
+    from .accounting import LineIn
+
+    return [LineIn(x["account_id"], Decimal(x["amount"]), x["memo"],
+                   Decimal(x["orig_amount"]) if x.get("orig_amount") else None, x.get("orig_currency"),
+                   x["bank_entry_id"], x["invoice_id"]) for x in s["lines"]]
+
+
+def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
+    """Put the entry back as it was before ``ev``. Returns the entry (None when undoing a creation)."""
+    from .accounting import AccountingError, set_lines
+
+    if not can_undo(db, ev):
+        raise AccountingError("L'écriture a changé depuis : annulation impossible / the entry changed since, cannot undo")
+    note = f"Annulation / undo #{ev.id}"
+    if ev.action == "created":
+        tx = db.get(Transaction, ev.transaction_id)
+        for r in list(tx.receipts):
+            r.transaction_id = None
+            r.status = "unmatched" if r.extracted else "manual"
+        mark(db, tx, "user", note)
+        db.delete(tx)
+        db.flush()
+        return None
+    b = ev.before
+    if ev.action == "deleted":
+        tx = Transaction(id=ev.transaction_id, ledger_id=b["ledger_id"], date=dt.date.fromisoformat(b["date"]),
+                         description=b["description"], source=b["source"], state=b["state"],
+                         off_statement=b["off_statement"])
+        db.add(tx)
+        db.flush()
+    else:
+        tx = db.get(Transaction, ev.transaction_id)
+        tx.date = dt.date.fromisoformat(b["date"])
+        tx.description, tx.state, tx.off_statement = b["description"], b["state"], b["off_statement"]
+    mark(db, tx, "user", note)
+    if ev.action == "changed":
+        # free the statement lines the entry holds now, so they can be re-attached where they were
+        for ln in tx.lines:
+            ln.bank_entry_id = None
+        db.flush()
+    set_lines(db, tx, _lines(b))
+    return tx

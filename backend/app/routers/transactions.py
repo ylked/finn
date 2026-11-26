@@ -437,6 +437,10 @@ def delete(tx_id: int, keep: int | None = None, c: Ctx = Depends(writer), db: Se
         else:
             r.transaction_id = None
             r.status = "unmatched" if r.extracted else "manual"
+    if target is not None:
+        from ..history import mark
+
+        mark(db, tx, None, f"Doublon de #{target.id} / duplicate of #{target.id}")
     if target is not None and tx.notes:
         target.notes = f"{target.notes}\n{tx.notes}" if target.notes else tx.notes
     invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id}
@@ -536,6 +540,10 @@ def link_entry(entry_id: int, line_id: int, c: Ctx = Depends(writer), db: Sessio
             tx.merchant_id = old_tx.merchant_id
         if old_tx.notes:
             tx.notes = f"{tx.notes}\n{old_tx.notes}" if tx.notes else old_tx.notes
+        from ..history import mark
+
+        mark(db, old_tx, None, f"Fusionnée dans #{tx.id} (rapprochement manuel) / merged into #{tx.id}")
+        mark(db, tx, None, f"Fusion avec #{old_tx.id} / merged with #{old_tx.id}")
         be.line.bank_entry_id = None
         db.flush()
         db.delete(old_tx)

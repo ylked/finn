@@ -82,6 +82,9 @@ def book_entry(
             f"{be.counterparty or ''} {be.description}", tol,
         )
         if line is not None:
+            from ..history import mark
+
+            mark(db, line.transaction, "import", f"Rapprochée à l'import / reconciled on import ({be.batch.filename})")
             line.bank_entry_id = be.id
             if be.orig_amount is not None and line.orig_amount is None:
                 line.orig_amount, line.orig_currency = be.orig_amount, be.orig_currency
@@ -104,6 +107,9 @@ def book_entry(
         counterparty=be.counterparty,
         user_id=user_id,
     )
+    from ..history import mark
+
+    mark(db, tx, "import", f"Import {be.batch.filename}")
     matcher = matcher or Matcher(db, ledger)
     if allow_match and get_setting(ledger, "auto_match", True):
         from ..invoices import link_payment, match_entry
