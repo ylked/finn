@@ -36,7 +36,7 @@ export function DocList({ docs, upload, kinds = DOC_KINDS, onChanged, addLabel }
   const [kind, setKind] = useState<DocKind>(kinds[0])
   const err = (e: unknown) => toast(String((e as Error).message), 'error')
   const add = useMutation({ mutationFn: (files: File[]) => upload(files, kind), onSuccess: onChanged, onError: err })
-  const del = useMutation({ mutationFn: (id: number) => api.del(`/api/receipts/${id}`), onSuccess: () => { toast(t('doc_deleted')); onChanged() }, onError: err })
+  const del = useMutation({ mutationFn: (id: number) => api.del(`/api/receipts/${id}?keep_entry=true`), onSuccess: () => { toast(t('doc_deleted')); onChanged() }, onError: err })
   const retype = useMutation({ mutationFn: ({ id, kind }: { id: number; kind: DocKind }) => api.put(`/api/receipts/${id}/kind`, { kind }), onSuccess: onChanged, onError: err })
 
   return (
