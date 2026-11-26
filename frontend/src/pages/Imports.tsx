@@ -28,7 +28,7 @@ const DEFAULT_MAPPING: CsvMapping = {
 }
 
 interface UploadResult {
-  results: { filename: string; status: 'ok' | 'duplicate' | 'error'; error?: string; new?: number; matched?: number; duplicates?: number; errors?: string[] }[]
+  results: { filename: string; status: 'ok' | 'duplicate' | 'error'; error?: string; new?: number; matched?: number; duplicates?: number; errors?: string[]; rows?: number; ignored?: number; zero?: number }[]
   unknown_ibans: { iban: string; servicer: string | null; owner: string | null; currency: string; files: string[] }[]
 }
 
@@ -101,6 +101,7 @@ export function Imports() {
                   {r.status === 'ok' && t('import_result', { file: r.filename, n: r.new ?? 0, m: r.matched ?? 0, d: r.duplicates ?? 0 })}
                   {r.status === 'duplicate' && t('duplicate_file', { file: r.filename })}
                   {r.status === 'error' && `${r.filename}: ${r.error}`}
+                  {r.rows != null && <span className="block text-xs text-slate-500">{t('import_rows', { rows: r.rows, zero: r.zero ?? 0, ignored: r.ignored ?? 0, errors: r.errors?.length ?? 0 })}</span>}
                   {r.errors?.length ? <span className="block text-xs text-red-600">{r.errors.slice(0, 5).join(' · ')}{r.errors.length > 5 ? ` · +${r.errors.length - 5}` : ''}</span> : null}
                 </span>
               </div>

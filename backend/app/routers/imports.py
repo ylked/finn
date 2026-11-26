@@ -177,13 +177,15 @@ async def upload(
             for name, content in csv_items:
                 errors: list[str] = []
                 try:
-                    rows, errors = csv_import.parse(content, m, target.currency)
+                    rep = csv_import.parse_report(content, m, target.currency)
+                    errors = rep.errors
                     with db.begin_nested():
                         r = import_statement(db, c.ledger, target, kind="csv", filename=name,
-                                             file_hash=sha256(content), rows=rows, user_id=c.user.id)
+                                             file_hash=sha256(content), rows=rep.entries, user_id=c.user.id)
                     db.commit()
                     r.errors = errors
-                    results.append({"filename": name, "status": "ok", "account_id": target.id, **r.__dict__})
+                    results.append({"filename": name, "status": "ok", "account_id": target.id, **r.__dict__,
+                                    "rows": rep.rows, "ignored": rep.ignored, "zero": r.zero + rep.zero})
                 except DuplicateFile:
                     results.append({"filename": name, "status": "duplicate", "account_id": target.id, "errors": errors})
                 except Exception as e:  # savepoint rolled back; keep importing other files

@@ -13,6 +13,7 @@ import datetime as dt
 import hashlib
 import io
 import re
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
@@ -192,7 +193,23 @@ def _has_amount(header: list[str], row: list[str], m: CsvMapping) -> bool:
     return False
 
 
+@dataclass
+class CsvReport:
+    """Every data row of the file is accounted for: rows == len(entries) + zero + ignored + len(errors)."""
+
+    entries: list[ParsedEntry]
+    errors: list[str]
+    rows: int = 0
+    zero: int = 0  # dated rows of amount 0
+    ignored: int = 0  # rows with neither date nor amount (totals, notes)
+
+
 def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[ParsedEntry], list[str]]:
+    r = parse_report(content, m, default_currency)
+    return r.entries, r.errors
+
+
+def parse_report(content: bytes, m: CsvMapping, default_currency: str) -> CsvReport:
     text = decode(content, m.encoding)
     header, rows = _rows(text, m)
     if not m.date_column:
@@ -205,6 +222,7 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
         sign_out = _column_sign(header, rows, m.debit_column, m.decimal_separator)
         sign_in = _column_sign(header, rows, m.credit_column, m.decimal_separator)
     fallback = _fallback_date_column(rows, m, header)
+    report = CsvReport(entries, errors, rows=len(rows))
     for n, row in enumerate(rows, start=1 + m.skip_rows + (1 if m.has_header else 0)):
         try:
             date = _parse_date(_col(header, row, m.date_column), m.date_format)
@@ -215,7 +233,9 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
             if date is None:
                 if _has_amount(header, row, m):
                     errors.append(f"Line {n}: an amount but no date, not imported / un montant sans date, non importé")
-                continue  # summary / blank lines
+                else:
+                    report.ignored += 1  # a total, a note: neither date nor amount
+                continue
             if m.amount_mode == "debit_credit":
                 out_ = parse_amount(_col(header, row, m.debit_column), m.decimal_separator) or Decimal(0)
                 in_ = parse_amount(_col(header, row, m.credit_column), m.decimal_separator) or Decimal(0)
@@ -224,10 +244,12 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
             else:
                 amount = parse_amount(_col(header, row, m.amount_column), m.decimal_separator)
                 if amount is None:
+                    errors.append(f"Line {n}: a date but no amount, not imported / une date sans montant, non importé")
                     continue
             if m.invert_sign:
                 amount = -amount
             if amount == 0:
+                report.zero += 1
                 continue
             desc = " ".join(x for c in m.description_columns if (x := _col(header, row, c)))
             cp = _col(header, row, m.counterparty_column)
@@ -259,4 +281,4 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
             )
         except CsvError as e:
             errors.append(f"Line {n}: {e}")
-    return entries, errors
+    return report
