@@ -196,6 +196,9 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
                 len(others) > 1 or others[0].account_id == target or inv.account_id is None):
             expense = [LineIn(ln.account_id, ln.amount, ln.memo, ln.orig_amount, ln.orig_currency, ln.bank_entry_id)
                        for ln in others]
+        elif any(ln.bank_entry_id for ln in others):
+            # the entry holds a statement line: rebuilding it would leave that line unbooked
+            raise AccountingError("The invoice's entry comes from a statement: change its amount or category in the entry")
     lines = [*expense, LineIn(payable.id, -q(inv.amount), None, invoice_id=inv.id)]
     if tx is None:
         tx = create_transaction(db, ledger.id, date, label, lines, source="invoice", state=state,

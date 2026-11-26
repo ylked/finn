@@ -264,13 +264,24 @@ def can_undo(db: Session, ev: TransactionEvent) -> bool:
     if ev.action == "changed":
         if _key(_snap_db(db, ev.transaction_id)) != _key(ev.after):
             return False
-        # the statement lines it had must not be held by another entry now
+        # the statement lines it had must still exist and not be held by another entry now
         ids = [x["bank_entry_id"] for x in ev.before["lines"] if x["bank_entry_id"]]
-        return not ids or db.scalar(select(JournalLine.id).where(
-            JournalLine.bank_entry_id.in_(ids), JournalLine.transaction_id != ev.transaction_id).limit(1)) is None
+        return _refs_exist(db, ev.before) and (not ids or db.scalar(select(JournalLine.id).where(
+            JournalLine.bank_entry_id.in_(ids), JournalLine.transaction_id != ev.transaction_id).limit(1)) is None)
     if ev.action == "deleted":
-        return _snap_db(db, ev.transaction_id) is None and _bank_lines_free(db, ev.before)
+        return _snap_db(db, ev.transaction_id) is None and _bank_lines_free(db, ev.before) and _refs_exist(db, ev.before)
     return False
+
+
+def _refs_exist(db: Session, s: dict) -> bool:
+    """The statement lines, invoices and accounts the snapshot points to still exist."""
+    from .models import BankEntry, Invoice
+
+    for model, key in ((BankEntry, "bank_entry_id"), (Invoice, "invoice_id"), (Account, "account_id")):
+        ids = {x[key] for x in s["lines"] if x.get(key)}
+        if ids and len(db.scalars(select(model.id).where(model.id.in_(ids))).all()) != len(ids):
+            return False
+    return True
 
 
 def _bank_lines_free(db: Session, s: dict) -> bool:
@@ -322,10 +333,14 @@ def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
         for ln in tx.lines:
             ln.bank_entry_id = None
         db.flush()
+    invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id} | {x["invoice_id"] for x in b["lines"] if x["invoice_id"]}
     set_lines(db, tx, _lines(b))
     db.flush()
     for be_id in sorted(freed):
         _rehome(db, be_id, ev)
+    from .books.entries import refresh_invoices
+
+    refresh_invoices(db, invoices)
     return tx
 
 

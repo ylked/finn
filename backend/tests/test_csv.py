@@ -112,7 +112,8 @@ def test_reimport_adds_only_rows_missed_before(client, accounts, monkeypatch):
     monkeypatch.undo()
     r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
     res = r.json()["results"][0]
-    assert res["status"] == "ok" and res["new"] == 1
+    assert res["status"] == "ok" and res["new"] == 1 and res["duplicates"] == 2
+    assert res["rows"] == res["new"] + res["duplicates"] + res["zero"] + res["ignored"] + len(res["errors"])
     r = client.post("/api/imports", files={"files": ("c.csv", CARD)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
     assert r.json()["results"][0]["status"] == "duplicate"
     assert len(client.get("/api/imports").json()) == 1

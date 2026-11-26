@@ -77,15 +77,15 @@ def kept_file(ledger_id: int, file_hash: str) -> Path | None:
 
 # ----------------------------------------------------------------------------- dates
 REDATE_SQL = """
-UPDATE transactions t SET date = sub.d, updated_at = now()
-FROM (
+SELECT t.id, sub.d
+FROM transactions t JOIN (
     SELECT jl.transaction_id,
            min(CASE WHEN :use_value THEN coalesce(be.value_date, be.booking_date) ELSE be.booking_date END) AS d
     FROM journal_lines jl JOIN bank_entries be ON be.id = jl.bank_entry_id
     WHERE jl.ledger_id = :ledger_id
     GROUP BY jl.transaction_id
-) sub
-WHERE t.id = sub.transaction_id AND t.ledger_id = :ledger_id AND t.source IN ('bank', 'csv') AND t.date <> sub.d
+) sub ON t.id = sub.transaction_id
+WHERE t.ledger_id = :ledger_id AND t.source IN ('bank', 'csv') AND t.date <> sub.d
 """
 
 
@@ -98,9 +98,14 @@ def entry_date(ledger: Ledger, be: BankEntry) -> dt.date:
 
 def redate(db: Session, ledger: Ledger) -> int:
     """Re-date entries created from statement lines after the ``bank_date`` setting changed.
-    Manual entries that were only matched to a statement line keep their own date."""
+    Manual entries that were only matched to a statement line keep their own date. Done entry by
+    entry, so the history records it and closed periods are respected."""
     use_value = get_setting(ledger, "bank_date", "value") == "value"
-    return db.execute(text(REDATE_SQL), {"use_value": use_value, "ledger_id": ledger.id}).rowcount
+    wanted = dict(db.execute(text(REDATE_SQL), {"use_value": use_value, "ledger_id": ledger.id}).all())
+    for tx in db.scalars(select(Transaction).where(Transaction.id.in_(wanted or {0}))):
+        tx.date = wanted[tx.id]
+    db.flush()
+    return len(wanted)
 
 
 # ----------------------------------------------------------------------------- booking and links
@@ -182,6 +187,8 @@ def link(db: Session, ledger: Ledger, be: BankEntry, ln: JournalLine) -> Transac
     if ln.bank_entry_id or ln.account_id != be.account_id or ln.amount != be.amount:
         raise AccountingError("Line must be on the same account, same amount, and not reconciled yet")
     tx = ln.transaction
+    if tx.source == "opening":
+        raise Conflict("An opening balance is not a statement movement")
     current = holder(db, be)
     old = current.transaction if current is not None else None
     if old is not None:
@@ -278,16 +285,20 @@ def import_statement(db: Session, ledger: Ledger, account: Account, *, kind: str
         if statement is not None or prior.account_id != account.id:
             raise DuplicateFile(filename)
         known = Counter(json.dumps(r, sort_keys=True) for r in db.scalars(select(BankEntry.raw).where(BankEntry.batch_id == prior.id)))
-        missing = []
+        missing, dup, zero = [], 0, 0
         for e in rows:
             k = json.dumps(e.raw, sort_keys=True)
             if known[k]:
                 known[k] -= 1
+                dup += 1
             elif e.amount:
                 missing.append(e)
+            else:
+                zero += 1
         if not missing:
             raise DuplicateFile(filename)
-        return _add_rows(db, ledger, account, prior, missing, filename, user_id, added=True)
+        res = ImportResult(prior.id, account.id, filename, total=len(rows), duplicates=dup, zero=zero)
+        return _add_rows(db, ledger, account, prior, missing, filename, user_id, res=res, added=True)
     batch = ImportBatch(
         ledger_id=ledger.id, account_id=account.id, kind=kind, filename=filename[:500], file_sha256=file_hash,
         statement_id=statement.statement_id if statement else None,
@@ -362,7 +373,7 @@ def _add_rows(db: Session, ledger: Ledger, account: Account, batch: ImportBatch,
         elif how in ("rule", "invoice"):
             res.classified_by_rule += 1
     if added:
-        batch.entries_total = (batch.entries_total or 0) + res.total
+        batch.entries_total = (batch.entries_total or 0) + len(rows)
         batch.entries_new = (batch.entries_new or 0) + res.new
         batch.entries_matched = (batch.entries_matched or 0) + res.matched
         dates = [e.booking_date for e in rows]
