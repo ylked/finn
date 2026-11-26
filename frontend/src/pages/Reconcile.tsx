@@ -50,6 +50,7 @@ const thisMonth = () => new Date().toISOString().slice(0, 7)
 export function ReconcileHub() {
   const { t, locale } = useI18n()
   const q = useChecks()
+  const [openTx, setOpenTx] = useState<number | null>(null)
   if (!q.data) return <Spinner />
   const d = q.data
   return (
@@ -60,6 +61,23 @@ export function ReconcileHub() {
         {d.errors ? <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" /> : <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />}
         <div className="font-medium">{d.errors ? t('checks_errors', { n: d.errors }) : t('checks_ok')}</div>
       </div>
+      {d.integrity.length > 0 && (
+        <div className="card p-4 text-sm">
+          <div className="font-medium">{t('integrity_title')}</div>
+          <p className="mb-2 text-xs text-slate-500">{t('integrity_help')}</p>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {d.integrity.map((i, k) => (
+              <button key={k} className="flex w-full items-start gap-2 py-2 text-left disabled:cursor-default" disabled={!i.transaction_id}
+                onClick={() => i.transaction_id && setOpenTx(i.transaction_id)}>
+                <AlertTriangle className={cls('mt-0.5 h-4 w-4 shrink-0', i.severity === 'error' ? 'text-red-600' : 'text-amber-500')} />
+                <span className="min-w-0 flex-1 break-words">{i.message}</span>
+                {i.transaction_id && <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <TxSheet id={openTx} onClose={() => setOpenTx(null)} />
       {!d.accounts.length && <p className="text-sm text-slate-500">{t('checks_none')}</p>}
       <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
         {d.accounts.map((a) => {

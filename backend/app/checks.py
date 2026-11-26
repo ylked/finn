@@ -146,7 +146,13 @@ def books_check(db: Session, ledger: Ledger, today: dt.date | None = None) -> di
         + len(r["gaps"]) + r["unbooked_count"] + r["unbacked_count"]
         for r in rows
     )
-    return {"accounts": rows, "errors": errors, "stale": sum(1 for r in rows if r["stale"]), "date": today}
+    # the rules of the books (app/integrity.py); unbooked lines are already counted per account above
+    from . import integrity
+
+    issues = [i for i in integrity.run(db, ledger.id) if i["check"] != "unbooked_statement_line"]
+    errors += sum(1 for i in issues if i["severity"] == "error" or i["check"] in integrity.SUSPICIOUS)
+    return {"accounts": rows, "errors": errors, "stale": sum(1 for r in rows if r["stale"]), "date": today,
+            "integrity": issues}
 
 
 def reconciliation(db: Session, account: Account, at: dt.date) -> dict:
