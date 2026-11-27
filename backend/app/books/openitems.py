@@ -105,6 +105,14 @@ def unmatch(db: Session, ledger: Ledger, match_id: int, *, actor: str | None = N
     db.flush()
 
 
+def settled_lines(db: Session, line_ids: list[int]) -> list[int]:
+    """Those of the lines that are in a real match (one holding both what is owed and what paid it)."""
+    real = select(JournalLine.match_id).where(JournalLine.match_id.is_not(None)).group_by(JournalLine.match_id) \
+        .having(func.min(JournalLine.amount) < 0, func.max(JournalLine.amount) > 0)
+    return list(db.scalars(select(JournalLine.id).where(JournalLine.id.in_(line_ids or [0]),
+                                                        JournalLine.match_id.in_(real))))
+
+
 # ----------------------------------------------------------------------------- views
 def _line(ln: JournalLine, sign: int) -> dict:
     tx = ln.transaction

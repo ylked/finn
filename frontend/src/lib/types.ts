@@ -144,6 +144,7 @@ export interface Invoice {
   documents: Receipt[]
   created_at: string
   payments?: { transaction: Transaction; amount: string }[]
+  items?: { line_id: number; transaction_id: number; date: string; description: string; memo: string | null; amount: string }[]
 }
 
 export interface InvoiceSummary {

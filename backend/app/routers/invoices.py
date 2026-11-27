@@ -70,6 +70,11 @@ def _out(db: Session, inv: Invoice, rem: Decimal | None = None, detail: bool = F
         "documents": [ReceiptOut.model_validate(d).model_dump() for d in inv.documents],
         "created_at": inv.created_at,
     }
+    if inv.direction == "out":
+        # the entries it asks to be paid for
+        out["items"] = [{"line_id": ln.id, "transaction_id": ln.transaction_id, "date": ln.transaction.date,
+                         "description": ln.transaction.description, "memo": ln.memo, "amount": ln.amount}
+                        for ln in svc.items(db, inv)]
     if detail:
         out["payments"] = [
             {"transaction": to_out(_load_tx(db, ln.transaction_id)), "amount": ln.amount}
@@ -175,7 +180,9 @@ def invoice_pdf(iid: int, lang: str | None = None, c: Ctx = Depends(ctx), db: Se
         _, cred = qrbill.creditor(c.ledger)
     except (AccountingError, qrbill.QrBillError) as e:
         raise HTTPException(422, str(e)) from e
-    content = render(inv=inv, bill=bill, creditor=cred.__dict__, lang=lang or c.ledger.locale or "fr")
+    items = [{"date": ln.transaction.date, "description": ln.transaction.description, "memo": ln.memo,
+              "amount": ln.amount} for ln in svc.items(db, inv)]
+    content = render(inv=inv, bill=bill, creditor=cred.__dict__, lang=lang or c.ledger.locale or "fr", items=items)
     name = f"facture_{inv.number}.pdf"
     return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -203,8 +210,11 @@ class InvoiceIn(BaseModel):
     # an invoice sent to a client (out): numbered, with a QR-bill; the client's account
     direction: str = Field("in", pattern="^(in|out)$")
     party_account_id: int | None = None
+    line_ids: list[int] | None = None  # out: the entries on the person's account it asks to be paid for
 
-SYSTEM_FIELDS = {"number", "reference", "iban", "direction"}  # set by the ledger on invoices sent
+
+# what can change on an invoice sent: its items, client, number and reference are fixed at creation
+SENT_EDITABLE = {"description", "issue_date", "due_date"}
 
 
 def _apply(db: Session, c: Ctx, inv: Invoice, body: InvoiceIn) -> None:
@@ -212,14 +222,9 @@ def _apply(db: Session, c: Ctx, inv: Invoice, body: InvoiceIn) -> None:
     domain = data.pop("website", None)
     adopt_id = data.pop("transaction_id", None)
     data.pop("direction", None)
+    data.pop("line_ids", None)
     if inv.direction == "out":
-        for k in SYSTEM_FIELDS | {"issuer"}:
-            data.pop(k, None)
-        if "party_account_id" in data:
-            if data["party_account_id"] is None:
-                raise HTTPException(422, "An invoice sent needs a client")
-            if data["party_account_id"] != inv.party_account_id and svc.payment_lines(db, inv):
-                raise HTTPException(422, "Payments are already on this client's account: unlink them first")
+        data = {k: v for k, v in data.items() if k in SENT_EDITABLE}
     else:
         data.pop("party_account_id", None)
     if "account_id" in data and data["account_id"] is not None:
@@ -260,11 +265,11 @@ def create(body: InvoiceIn, c: Ctx = Depends(writer), db: Session = Depends(get_
     """Enter an invoice by hand. It is booked as soon as the amount is known. ``direction=out``: an
     invoice to a client, numbered and with its QR-bill."""
     if body.direction == "out":
-        if body.party_account_id is None:
-            raise HTTPException(422, "Choose the client")
+        if body.party_account_id is None or not body.line_ids:
+            raise HTTPException(422, "Choose the person and the entries to invoice")
         try:
-            inv = svc.issue(db, c.ledger, party_account_id=body.party_account_id, amount=body.amount,
-                            description=body.description, account_id=body.account_id, issue_date=body.issue_date,
+            inv = svc.issue(db, c.ledger, party_account_id=body.party_account_id, line_ids=body.line_ids,
+                            description=(body.description or "").strip() or None, issue_date=body.issue_date,
                             due_date=body.due_date, user_id=c.user.id)
             svc.after_booking(db, c.ledger, inv)
         except AccountingError as e:
@@ -401,6 +406,8 @@ def delete(iid: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
         tx = _load(db, c, ln.transaction_id, lock=True)
         if tx.id != inv.transaction_id:
             svc.unlink_payment(db, c.ledger, inv, tx)
+    if inv.direction == "out":
+        svc.release(db, inv)
     if inv.transaction_id:
         tx = _load(db, c, inv.transaction_id, lock=True)
         for ln in tx.lines:

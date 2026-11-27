@@ -123,8 +123,8 @@ export function SettingsPage() {
 type ApiToken = { id: number; name: string; prefix: string; can_write: boolean; created_at: string; last_used_at: string | null; expires_at: string | null }
 type McpInfo = { enabled: boolean; url: string; inbox_url: string; oauth: boolean }
 
-type Invoicing = { name: string; street: string; building: string; postcode: string; town: string; country: string; iban: string; income_account_code: string; due_days: number }
-const EMPTY_INVOICING: Invoicing = { name: '', street: '', building: '', postcode: '', town: '', country: 'CH', iban: '', income_account_code: '', due_days: 30 }
+type Invoicing = { name: string; street: string; building: string; postcode: string; town: string; country: string; iban: string; due_days: number }
+const EMPTY_INVOICING: Invoicing = { name: '', street: '', building: '', postcode: '', town: '', country: 'CH', iban: '', due_days: 30 }
 
 /** Who invoices are from and where they are paid to: printed on the QR-bill. */
 function InvoicingCard() {
@@ -132,20 +132,19 @@ function InvoicingCard() {
   const toast = useToast()
   const qc = useQueryClient()
   const me = useMe()
-  const { accounts } = useAccounts()
   const saved = ((me.data?.ledger.settings ?? {}) as { invoicing?: Partial<Invoicing> }).invoicing
   const [f, setF] = useState<Invoicing>(EMPTY_INVOICING)
-  useEffect(() => { setF({ ...EMPTY_INVOICING, ...(saved ?? {}) }) }, [JSON.stringify(saved)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (x?: Partial<Invoicing>): Invoicing => Object.fromEntries(Object.keys(EMPTY_INVOICING).map((k) => [k, (x as Record<string, unknown>)?.[k] ?? EMPTY_INVOICING[k as keyof Invoicing]])) as Invoicing
+  useEffect(() => { setF(pick(saved)) }, [JSON.stringify(saved)]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
     mutationFn: () => api.patch('/api/ledger', { settings: { invoicing: f } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['me'] }); toast(t('saved')) },
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
   const set = (p: Partial<Invoicing>) => setF((x) => ({ ...x, ...p }))
-  const income = accounts.filter((a) => a.type === 'income' && !a.is_group)
   const iban = f.iban.replace(/\s/g, '').toUpperCase()
   const qrIban = /^(CH|LI)\d{2}3[01]\d{3}/.test(iban)
-  const changed = JSON.stringify(f) !== JSON.stringify({ ...EMPTY_INVOICING, ...(saved ?? {}) })
+  const changed = JSON.stringify(f) !== JSON.stringify(pick(saved))
   return (
     <div className="card space-y-3 p-4">
       <div className="font-medium">{t('invoicing')}</div>
@@ -160,12 +159,6 @@ function InvoicingCard() {
         <Field label="IBAN / QR-IBAN" className="col-span-6">
           <input className="input font-mono" value={f.iban} onChange={(e) => set({ iban: e.target.value })} />
           {iban && <p className="mt-1 text-xs text-slate-500">{qrIban ? t('invoicing_qr_iban') : t('invoicing_plain_iban')}</p>}
-        </Field>
-        <Field label={t('inv_income_account')} className="col-span-4">
-          <select className="input" value={f.income_account_code} onChange={(e) => set({ income_account_code: e.target.value })}>
-            <option value="">—</option>
-            {income.map((a) => <option key={a.id} value={a.code}>{accountLabel(a)}</option>)}
-          </select>
         </Field>
         <Field label={t('invoicing_due_days')} className="col-span-2"><input type="number" min={0} max={365} className="input" value={f.due_days} onChange={(e) => set({ due_days: Number(e.target.value) || 0 })} /></Field>
       </div>
