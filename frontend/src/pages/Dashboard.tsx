@@ -68,6 +68,7 @@ export function Dashboard() {
   const receiptsTodo = (rc.unmatched ?? 0) + (rc.manual ?? 0) + (rc.failed ?? 0)
   const todos: ReactNode[] = []
   if (checks.data?.errors) todos.push(<Todo key="checks" to="/reconcile" icon={ShieldAlert} tone="red"><b>{t('home_checks', { n: checks.data.errors })}</b></Todo>)
+  if (inv.plan_late_count) todos.push(<Todo key="plan" to="/invoices?tab=planned" icon={AlertTriangle}><b>{t('home_plan_late', { n: inv.plan_late_count })}</b></Todo>)
   if (inv.overdue_count) todos.push(<Todo key="over" to="/invoices?tab=overdue" icon={AlertTriangle} tone="red"><b>{t('home_overdue', { n: inv.overdue_count })}</b> · <Money value={inv.overdue_total} /></Todo>)
   if (d.to_review || d.unclassified) todos.push(
     <Todo key="rev" to="/review" icon={Sparkles}>
@@ -136,7 +137,7 @@ export function Dashboard() {
                   {i.merchant ? <MerchantLogo m={i.merchant} /> : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{i.issuer || t('invoice')}</div>
-                    <div className={cls('text-xs', i.overdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-500')}>{dueText(t, locale, { status: 'open', due_date: i.due_date })}</div>
+                    <div className={cls('text-xs', i.overdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-500')}>{dueText(t, locale, { status: 'open', due_date: i.due_date, planned: i.planned_date ? { date: i.planned_date } : null })}</div>
                   </div>
                   <Money value={i.remaining} className="text-sm font-medium" />
                 </Link>

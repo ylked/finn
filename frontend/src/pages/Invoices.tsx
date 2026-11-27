@@ -10,7 +10,7 @@ import { useMe } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { Invoice } from '../lib/types'
 
-type Tab = 'todo' | 'overdue' | 'draft' | 'paid' | 'all'
+type Tab = 'todo' | 'overdue' | 'planned' | 'draft' | 'paid' | 'all'
 
 export function Invoices() {
   const { t } = useI18n()
@@ -58,10 +58,13 @@ export function Invoices() {
   const all = (q.data ?? []).filter((i) => (i.direction ?? 'in') === dir)
   const open = all.filter((i) => i.status === 'open')
   const overdue = open.filter((i) => i.overdue)
+  // a payment ordered in e-banking is taken care of, unless the statements passed it without the payment
+  const planned = open.filter((i) => i.planned)
+  const todo = open.filter((i) => !i.planned || i.planned.late)
   const drafts = all.filter((i) => i.status === 'draft')
   const paid = all.filter((i) => i.status === 'paid')
-  const lists: Record<Tab, Invoice[]> = { todo: [...drafts, ...open], overdue, draft: drafts, paid, all }
-  const items = lists[tab]
+  const lists: Record<Tab, Invoice[]> = { todo: [...drafts, ...todo], overdue, planned, draft: drafts, paid, all }
+  const items = lists[tab] ?? lists.todo
   const openTotal = open.reduce((s, i) => s + num(i.remaining), 0)
   const overdueTotal = overdue.reduce((s, i) => s + num(i.remaining), 0)
   const in30 = open.filter((i) => i.days_left != null && i.days_left >= 0 && i.days_left <= 30).reduce((s, i) => s + num(i.remaining), 0)
@@ -113,8 +116,9 @@ export function Invoices() {
         value={tab}
         onChange={(v) => setParam('tab', v)}
         options={[
-          { value: 'todo', label: t('inv_tab_todo'), count: drafts.length + open.length },
+          { value: 'todo', label: t('inv_tab_todo'), count: drafts.length + todo.length },
           { value: 'overdue', label: t('inv_overdue'), count: overdue.length },
+          ...(dir === 'in' ? [{ value: 'planned' as const, label: t('inv_tab_planned'), count: planned.length }] : []),
           { value: 'draft', label: t('inv_drafts'), count: drafts.length },
           { value: 'paid', label: t('inv_tab_paid'), count: paid.length },
           { value: 'all', label: t('all'), count: all.length },

@@ -17,7 +17,7 @@ from ..auth import Ctx, ctx, writer
 from ..config import get_settings
 from ..db import get_db
 from ..merchants import brief, clean_domain
-from ..models import Account, Invoice
+from ..models import Account, Invoice, Ledger
 from ..schemas import ReceiptOut
 from ..worker import worker
 from .receipts import store_upload
@@ -35,6 +35,7 @@ def _get(db: Session, c: Ctx, iid: int) -> Invoice:
 
 def _out(db: Session, inv: Invoice, rem: Decimal | None = None, detail: bool = False) -> dict:
     rem = svc.remaining(db, inv) if rem is None else rem
+    ledger = db.get(Ledger, inv.ledger_id)
     today = dt.date.today()
     reading = any(d.status == "pending" for d in inv.documents)
     party = inv.party_account
@@ -64,8 +65,13 @@ def _out(db: Session, inv: Invoice, rem: Decimal | None = None, detail: bool = F
             1 for ln in inv.transaction.lines if ln.invoice_id != inv.id and ln.amount > 0) > 1,
         "paid_date": inv.paid_date,
         "remaining": rem if inv.status != "draft" else inv.amount,
-        "overdue": inv.status == "open" and inv.due_date is not None and inv.due_date < today,
+        "overdue": svc.overdue(inv, today),
         "days_left": (inv.due_date - today).days if inv.due_date and inv.status == "open" else None,
+        # an e-banking order noted, not booked: when, from where, and whether it should have shown by now
+        "planned": {"date": inv.planned_date,
+                    "account": {"id": pa.id, "code": pa.code, "name": pa.name} if (pa := inv.planned_account) else None,
+                    "late": svc.plan_late(db, ledger, inv)}
+        if inv.status == "open" and inv.planned_date else None,
         "error": inv.error,
         "documents": [ReceiptOut.model_validate(d).model_dump() for d in inv.documents],
         "created_at": inv.created_at,
@@ -98,7 +104,7 @@ def list_invoices(status: str | None = None, direction: str | None = None, c: Ct
                   db: Session = Depends(get_db)):
     stmt = (select(Invoice)
             .options(selectinload(Invoice.documents), selectinload(Invoice.merchant), selectinload(Invoice.account),
-                     selectinload(Invoice.party_account))
+                     selectinload(Invoice.party_account), selectinload(Invoice.planned_account))
             .where(Invoice.ledger_id == c.ledger.id))
     if direction in ("in", "out"):
         stmt = stmt.where(Invoice.direction == direction)
@@ -141,18 +147,25 @@ def invoice_summary(db: Session, ledger_id: int) -> dict:
     rems = svc.remaining_many(db, [i for i in invs if i.status == "open"])
     today = dt.date.today()
     open_ = [i for i in invs if i.status == "open"]
-    over = [i for i in open_ if i.due_date and i.due_date < today]
-    soon = [i for i in open_ if i.due_date and today <= i.due_date <= today + dt.timedelta(days=7)]
+    # a planned payment is taken care of: not a thing to do, though still owed
+    todo = [i for i in open_ if i.planned_date is None]
+    planned = [i for i in open_ if i.planned_date is not None]
+    ledger = db.get(Ledger, ledger_id)
+    late = [i for i in planned if svc.plan_late(db, ledger, i)]
+    over = [i for i in todo if svc.overdue(i, today)]
+    soon = [i for i in todo if i.due_date and today <= i.due_date <= today + dt.timedelta(days=7)]
     tot = lambda xs: sum((rems.get(i.id, Decimal(0)) for i in xs), Decimal(0))  # noqa: E731
     upcoming = sorted(open_, key=lambda i: i.due_date or dt.date(9999, 1, 1))[:5]
     return {
         "open_count": len(open_), "open_total": tot(open_),
         "overdue_count": len(over), "overdue_total": tot(over),
         "due_soon_count": len(soon), "due_soon_total": tot(soon),
+        "planned_count": len(planned), "planned_total": tot(planned),
+        "plan_late_count": len(late),
         "drafts": len(invs) - len(open_),
         "upcoming": [{"id": i.id, "issuer": i.issuer, "number": i.number, "due_date": i.due_date,
-                      "remaining": rems.get(i.id, Decimal(0)), "overdue": bool(i.due_date and i.due_date < today),
-                      "merchant": brief(i.merchant)} for i in upcoming],
+                      "remaining": rems.get(i.id, Decimal(0)), "overdue": svc.overdue(i, today),
+                      "planned_date": i.planned_date, "merchant": brief(i.merchant)} for i in upcoming],
     }
 
 
@@ -394,6 +407,32 @@ def pay(iid: int, body: PayIn, c: Ctx = Depends(writer), db: Session = Depends(g
         svc.pay_from(db, c.ledger, inv, body.account_id, body.date or dt.date.today(), c.user.id)
     except AccountingError as e:
         raise HTTPException(422, str(e)) from e
+    db.commit()
+    return _out(db, inv, detail=True)
+
+
+class PlanIn(BaseModel):
+    account_id: int
+    date: dt.date
+
+
+@router.put("/{iid}/plan")
+def plan(iid: int, body: PlanIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    """Note the payment ordered in e-banking (books nothing): the import recognises it by account, date
+    and amount. Links it at once if it is already imported."""
+    inv = _get(db, c, iid)
+    try:
+        svc.plan(db, c.ledger, inv, body.account_id, body.date)
+    except AccountingError as e:
+        raise HTTPException(422, str(e)) from e
+    db.commit()
+    return _out(db, inv, detail=True)
+
+
+@router.delete("/{iid}/plan")
+def unplan(iid: int, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    inv = _get(db, c, iid)
+    svc.unplan(inv)
     db.commit()
     return _out(db, inv, detail=True)
 

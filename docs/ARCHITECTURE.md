@@ -117,6 +117,15 @@ one invoice fitting) is linked to the invoice; a partial payment leaves the rest
 then asks for the rest. Deleting it puts its entries back among the open items. The PDF (WeasyPrint) lists the entries and carries the standard payment part (receipt + payment
 part, 105 mm, Swiss cross on an error-correction-M code).
 
+A bill can have a **planned payment** (`planned_date`, `planned_account_id`): an order entered in
+e-banking, not executed yet. It books nothing, since the money is still owed and the order can still
+change; the bill only leaves the to-do list (not overdue). On import, a line on the planned account for
+exactly what is left, within `match_tolerance_days` of the planned date, is its payment even when the
+text names neither the payee nor the reference; planning a bill whose payment is already imported
+links it at once. Once paid, the plan is cleared. When the account's statements pass the planned date
+plus the window without the payment, the plan is *late* (the order failed or changed). "Mark as paid"
+stays for a payment already made: it books it at once, and the statement line reconciles with it.
+
 ## Reconciliation
 
 `checks.py` compares books and statements per account. An entry on the account that no statement

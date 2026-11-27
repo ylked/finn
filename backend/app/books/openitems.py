@@ -157,7 +157,7 @@ def items(db: Session, ledger: Ledger, account_id: int, today: dt.date | None = 
             "invoice_id": inv.id, "direction": inv.direction, "number": inv.number, "status": inv.status,
             "name": inv_svc.party_name(inv), "issue_date": inv.issue_date, "due_date": inv.due_date,
             "amount": inv.amount, "open": rems.get(inv.id, ZERO) if inv.status != "draft" else ZERO,
-            "overdue": inv.status == "open" and inv.due_date is not None and inv.due_date < today,
+            "overdue": inv_svc.overdue(inv, today),
             "lines": [_line(ln, sign) for ln in own],
         })
     invoices.sort(key=lambda i: (i["status"] == "paid", i["issue_date"] or dt.date.min))

@@ -140,6 +140,8 @@ export interface Invoice {
   remaining: string | null
   overdue: boolean
   days_left: number | null
+  /** a bill whose payment is ordered in e-banking (nothing booked); late: the statements passed it without the payment */
+  planned: { date: string; account: { id: number; code: string; name: string } | null; late: boolean } | null
   error: string | null
   documents: Receipt[]
   created_at: string
@@ -154,8 +156,11 @@ export interface InvoiceSummary {
   overdue_total: string
   due_soon_count: number
   due_soon_total: string
+  planned_count: number
+  planned_total: string
+  plan_late_count: number
   drafts: number
-  upcoming: { id: number; issuer: string | null; number: string | null; due_date: string | null; remaining: string; overdue: boolean; merchant: MerchantBrief | null }[]
+  upcoming: { id: number; issuer: string | null; number: string | null; due_date: string | null; remaining: string; overdue: boolean; planned_date: string | null; merchant: MerchantBrief | null }[]
 }
 
 export interface Batch {

@@ -271,3 +271,72 @@ def test_credit_card_bill_settles_the_card(client, accounts):
     inv2 = client.patch(f"/api/invoices/{inv2['id']}", json={"account_id": card}).json()
     assert inv2["transaction_id"] is None and inv2["settles"] and inv2["status"] == "open"
     assert client.get(f"/api/transactions/{booking}").status_code == 404
+
+
+def _plain_outflow():
+    """A statement line out with no reference and an amount no other line has (sample statements)."""
+    entries = [e for p in sorted(DATA.glob("*.xml")) for st in camt053.parse(p.read_bytes()) for e in st.entries]
+    amounts = [e.amount for e in entries]
+    for e in entries:
+        if e.amount < 0 and amounts.count(e.amount) == 1 and not re.search(r"Ref \d{15,}", e.remittance_info or ""):
+            return e
+    raise AssertionError("no plain outflow in the samples")
+
+
+def test_planned_payment(client, accounts):
+    """A bill whose payment is ordered in e-banking: books nothing, is recognised on import by account,
+    date and amount alone, and is late when the statements pass it."""
+    a = {k: v["id"] for k, v in accounts.items()}
+    e = _plain_outflow()
+    bank = a["1020"]
+    # the payee's name is unrelated to the statement text: only the plan can recognise it
+    body = {"issuer": "Qwxz Gmbh", "amount": str(-e.amount), "account_id": a["4300"],
+            "issue_date": str(e.booking_date - dt.timedelta(days=20)), "due_date": str(e.booking_date - dt.timedelta(days=2))}
+    inv = client.post("/api/invoices", json=body).json()
+    assert inv["overdue"] and inv["planned"] is None
+    n_tx = client.get("/api/transactions").json()["total"]
+
+    # plan: nothing booked, no longer a thing to do, still owed
+    inv = client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": bank, "date": str(e.booking_date)}).json()
+    assert inv["status"] == "open" and inv["planned"]["date"] == str(e.booking_date)
+    assert inv["planned"]["account"]["id"] == bank and inv["planned"]["late"] is False and not inv["overdue"]
+    assert client.get("/api/transactions").json()["total"] == n_tx
+    s = client.get("/api/invoices/summary").json()
+    assert s["overdue_count"] == 0 and s["planned_count"] == 1 and s["open_count"] == 1
+
+    # only bills to pay, from a payment account
+    assert client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": a["4300"], "date": "2026-01-01"}).status_code == 422
+
+    # cancel, then plan again
+    inv = client.delete(f"/api/invoices/{inv['id']}/plan").json()
+    assert inv["planned"] is None and inv["overdue"]
+    inv = client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": bank, "date": str(e.booking_date - dt.timedelta(days=3))}).json()
+
+    # on import, the exact amount from the planned account near the date is its payment
+    client.post("/api/imports", files=camt_files(), data={"iban_map": json.dumps({"CH690027427423101840J": str(bank)})})
+    inv = client.get(f"/api/invoices/{inv['id']}").json()
+    assert inv["status"] == "paid" and inv["planned"] is None, inv
+    p = inv["payments"][0]["transaction"]
+    assert p["reconciled"] and {ln["account_code"] for ln in p["lines"]} == {"1020", "2000"}
+
+
+def test_planned_payment_late_and_found_later(client, accounts):
+    a = {k: v["id"] for k, v in accounts.items()}
+    e = _plain_outflow()
+    bank = a["1020"]
+    client.post("/api/imports", files=camt_files(), data={"iban_map": json.dumps({"CH690027427423101840J": str(bank)})})
+    last = max(st.to_date for p in DATA.glob("*.xml") for st in camt053.parse(p.read_bytes()) if st.to_date)
+
+    # a plan long before the end of the statements, for an amount that never left: late
+    inv = client.post("/api/invoices", json={"issuer": "Qwxz Gmbh", "amount": "9876.55", "account_id": a["4300"],
+                                             "issue_date": str(last - dt.timedelta(days=60))}).json()
+    inv = client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": bank, "date": str(last - dt.timedelta(days=30))}).json()
+    assert inv["planned"]["late"] is True
+    assert client.get("/api/invoices/summary").json()["plan_late_count"] == 1
+
+    # planning a bill whose payment is already imported (not classified yet) links it at once
+    inv2 = client.post("/api/invoices", json={"issuer": "Qwxz Gmbh", "amount": str(-e.amount), "account_id": a["4300"],
+                                              "issue_date": str(e.booking_date - dt.timedelta(days=20))}).json()
+    assert inv2["status"] == "open"
+    inv2 = client.put(f"/api/invoices/{inv2['id']}/plan", json={"account_id": bank, "date": str(e.booking_date)}).json()
+    assert inv2["status"] == "paid" and inv2["planned"] is None

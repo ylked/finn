@@ -37,6 +37,12 @@ it bills carry its id; a payment is money in whose counter side is their account
 Its amount is the sum of its items; what is left to pay, the sum of all its lines. It gets the next
 number of the year and a payment reference (QR reference with a QR-IBAN, creditor reference
 otherwise: qrbill.py), by which the payment is recognised on import.
+
+A bill can have a planned payment (an e-banking order, not executed yet): a date and the account it
+will leave from. Nothing is booked, since the money is still owed and the order can change. On import,
+a line on that account for exactly what is left, within the matching window of that date, is taken as
+its payment even when its text names neither the payee nor the reference. When the statements are past
+that window and no payment showed up, the plan is late (the order failed or was cancelled).
 """
 
 from __future__ import annotations
@@ -53,6 +59,7 @@ from ..accounting import (
     AccountingError,
     LineIn,
     create_transaction,
+    get_setting,
     q,
     set_lines,
     suspense_account,
@@ -196,6 +203,7 @@ def refresh(db: Session, inv: Invoice, rem: Decimal | None = None) -> str:
     rem = remaining(db, inv) if rem is None else rem
     if rem <= 0:
         inv.status = "paid"
+        inv.planned_date, inv.planned_account_id = None, None  # the order went through
         inv.paid_date = db.scalar(
             select(func.max(Transaction.date)).join(JournalLine)
             .where(JournalLine.invoice_id == inv.id, _paying(inv))
@@ -550,6 +558,51 @@ def pay_from(db: Session, ledger: Ledger, inv: Invoice, account_id: int, date: d
     return tx
 
 
+def plan(db: Session, ledger: Ledger, inv: Invoice, account_id: int, date: dt.date) -> Transaction | None:
+    """Note the payment ordered in e-banking. Books nothing; returns the payment if it is already imported."""
+    if inv.direction != "in":
+        raise AccountingError("Only a bill to pay has a planned payment")
+    if not is_booked(db, inv) or remaining(db, inv) <= 0:
+        raise AccountingError("Nothing left to pay")
+    acc = db.get(Account, account_id)
+    if acc is None or acc.ledger_id != ledger.id or acc.kind not in PAYMENT_KINDS or acc.is_group:
+        raise AccountingError("Choose a bank, card or cash account")
+    inv.planned_date, inv.planned_account_id = date, acc.id
+    db.flush()
+    return after_booking(db, ledger, inv)
+
+
+def overdue(inv: Invoice, today: dt.date | None = None) -> bool:
+    """Past its due date with nothing done about it (a planned payment is taken care of)."""
+    return (inv.status == "open" and inv.due_date is not None and inv.due_date < (today or dt.date.today())
+            and inv.planned_date is None)
+
+
+def unplan(inv: Invoice) -> None:
+    inv.planned_date, inv.planned_account_id = None, None
+
+
+def _tolerance(ledger: Ledger) -> int:
+    return int(get_setting(ledger, "match_tolerance_days", 7))
+
+
+def _as_planned(inv: Invoice, account_id: int | None, date: dt.date, tol: int) -> bool:
+    """A payment from the planned account, around the planned date."""
+    return (inv.planned_date is not None and account_id is not None
+            and inv.planned_account_id in (None, account_id)
+            and abs((date - inv.planned_date).days) <= tol)
+
+
+def plan_late(db: Session, ledger: Ledger, inv: Invoice) -> bool:
+    """Planned, still owed, and the account's statements are past the window without its payment."""
+    if inv.status != "open" or inv.planned_date is None or inv.planned_account is None:
+        return False
+    from ..checks import last_statement_date
+
+    last = last_statement_date(db, inv.planned_account)
+    return last is not None and last > inv.planned_date + dt.timedelta(days=_tolerance(ledger))
+
+
 # ---------------------------------------------------------------------------- matching
 
 
@@ -561,7 +614,7 @@ def _entry_text(be: BankEntry | None, tx: Transaction) -> str:
 
 
 def _score(inv: Invoice, rem: Decimal, amount_out: Decimal, date: dt.date, text: str,
-           cp_iban: str | None) -> tuple[bool, float] | None:
+           cp_iban: str | None, planned: bool = False) -> tuple[bool, float] | None:
     """(strong, score) when the payment can be for this invoice, else None."""
     if inv.issue_date and not (inv.issue_date - dt.timedelta(days=LOOKBACK_DAYS) <= date
                                <= inv.issue_date + dt.timedelta(days=LOOKAHEAD_DAYS)):
@@ -574,8 +627,9 @@ def _score(inv: Invoice, rem: Decimal, amount_out: Decimal, date: dt.date, text:
         # a reference names the invoice even for a partial payment
         return (True, 3.0) if ref_hit and 0 < amount_out <= rem else None
     sim = similarity(tokens(party_name(inv)), tokens(text))
-    strong = ref_hit or iban_hit
-    return strong, (2 if ref_hit else 0) + (1 if iban_hit else 0) + sim
+    # the exact amount from the account it was ordered from, when it was due to leave
+    strong = ref_hit or iban_hit or planned
+    return strong, (2 if ref_hit else 0) + (1 if iban_hit else 0) + (1.5 if planned else 0) + sim
 
 
 def match_entry(db: Session, ledger: Ledger, tx: Transaction, be: BankEntry) -> Invoice | None:
@@ -589,9 +643,11 @@ def match_entry(db: Session, ledger: Ledger, tx: Transaction, be: BankEntry) -> 
         return None
     rems = remaining_many(db, invs)
     text = _entry_text(be, tx)
+    tol = _tolerance(ledger)
     scored = []
     for inv in invs:
-        s = _score(inv, rems.get(inv.id, ZERO), abs(be.amount), tx.date, text, be.counterparty_iban)
+        s = _score(inv, rems.get(inv.id, ZERO), abs(be.amount), tx.date, text, be.counterparty_iban,
+                   _as_planned(inv, be.account_id, be.booking_date, tol))
         if s is not None:
             scored.append((s, inv))
     return _pick(scored)
@@ -612,10 +668,12 @@ def find_payment(db: Session, ledger: Ledger, inv: Invoice) -> Transaction | Non
     if not is_booked(db, inv) or rem <= 0:
         return None
     best = None
+    tol = _tolerance(ledger)
     for tx, ln, be in _outflows(db, ledger, inv, states=("unclassified", "auto")):
         if abs(ln.amount) != rem:
             continue
-        s = _score(inv, rem, abs(ln.amount), tx.date, _entry_text(be, tx), be.counterparty_iban if be else None)
+        s = _score(inv, rem, abs(ln.amount), tx.date, _entry_text(be, tx), be.counterparty_iban if be else None,
+                   _as_planned(inv, ln.account_id, be.booking_date if be else tx.date, tol))
         if s is not None:
             if best is None or s > best[0]:
                 best = (s, tx)
@@ -655,13 +713,15 @@ def candidates(db: Session, ledger: Ledger, inv: Invoice, limit: int = 10) -> li
     ref = inv.issue_date or dt.date.today()
     out = []
     issuer = tokens(party_name(inv))
+    tol = _tolerance(ledger)
     for tx, ln, be in _outflows(db, ledger, inv):
         text = _entry_text(be, tx)
         sim = similarity(issuer, tokens(text))
         exact = abs(ln.amount) == rem
         if not exact and sim == 0:
             continue
-        s = _score(inv, rem, abs(ln.amount), tx.date, text, be.counterparty_iban if be else None)
+        s = _score(inv, rem, abs(ln.amount), tx.date, text, be.counterparty_iban if be else None,
+                   _as_planned(inv, ln.account_id, be.booking_date if be else tx.date, tol))
         out.append(((0 if s and s[0] else 1), (0 if exact else 1), -sim, abs((tx.date - ref).days), tx.id, tx))
     out.sort(key=lambda x: x[:5])
     seen, res = set(), []
