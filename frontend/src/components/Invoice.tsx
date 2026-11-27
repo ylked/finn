@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Banknote, CheckCircle2, Download, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink, UserPlus } from 'lucide-react'
+import { AlertTriangle, Banknote, CalendarClock, CheckCircle2, Download, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, qs } from '../lib/api'
@@ -23,19 +23,22 @@ export function useRefreshInvoices() {
   }
 }
 
-export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue' | 'reading' | 'days_left'> & { direction?: 'in' | 'out' } }) {
+export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue' | 'reading' | 'days_left'> & { direction?: 'in' | 'out'; planned?: Invoice['planned'] } }) {
   const { t } = useI18n()
   if (inv.reading) return <Badge color="violet"><Spinner className="h-3 w-3 text-violet-500" /> {t('status_pending')}</Badge>
   if (inv.status === 'draft') return <Badge color="gray">{t('inv_draft')}</Badge>
   if (inv.status === 'paid') return <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('inv_paid')}</Badge>
+  if (inv.planned?.late) return <Badge color="amber"><AlertTriangle className="h-3 w-3" /> {t('inv_plan_late')}</Badge>
+  if (inv.planned) return <Badge color="gray"><CalendarClock className="h-3 w-3" /> {t('inv_planned')}</Badge>
   if (inv.overdue) return <Badge color="red"><AlertTriangle className="h-3 w-3" /> {t('inv_overdue')}</Badge>
   if (inv.days_left != null && inv.days_left <= 7) return <Badge color="amber">{t('inv_due_soon')}</Badge>
   return <Badge color="blue">{t(inv.direction === 'out' ? 'inv_to_receive' : 'inv_open')}</Badge>
 }
 
 /** "due in 5 days", "3 days late", "due 30.04.2026" */
-export function dueText(t: ReturnType<typeof useI18n>['t'], locale: string, inv: { status: string; due_date: string | null; days_left?: number | null; paid_date?: string | null }) {
+export function dueText(t: ReturnType<typeof useI18n>['t'], locale: string, inv: { status: string; due_date: string | null; days_left?: number | null; paid_date?: string | null; planned?: { date: string } | null }) {
   if (inv.status === 'paid') return inv.paid_date ? t('inv_paid_on', { d: fmtDate(inv.paid_date, locale) }) : t('inv_paid')
+  if (inv.planned) return t('inv_planned_on', { d: fmtDate(inv.planned.date, locale) })
   if (!inv.due_date) return t('inv_no_due')
   const d = inv.days_left ?? Math.round((new Date(inv.due_date + 'T00:00').getTime() - new Date(today() + 'T00:00').getTime()) / 86400000)
   if (d < 0) return t('inv_late_n', { n: -d })
@@ -306,11 +309,13 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
   const sent = inv?.direction === 'out'
   const [linking, setLinking] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const [openTx, setOpenTx] = useState<number | null>(null)
   useEffect(() => { if (inv) { setF(toForm(inv)); setSf(toSent(inv)) } }, [inv?.id, inv?.reading, inv?.status, inv?.amount]) // eslint-disable-line react-hooks/exhaustive-deps
   const done = () => { refresh(); q.refetch() }
   const err = (e: unknown) => toast(String((e as Error).message), 'error')
   const save = useMutation({ mutationFn: () => api.patch<Invoice>(`/api/invoices/${id}`, sent ? sentPayload(sf) : payload(f)), onSuccess: () => { toast(t('saved')); done() }, onError: err })
+  const unplan = useMutation({ mutationFn: () => api.del(`/api/invoices/${id}/plan`), onSuccess: done, onError: err })
   const unlink = useMutation({ mutationFn: (txId: number) => api.del(`/api/invoices/${id}/payments/${txId}`), onSuccess: done, onError: err })
   const reread = useMutation({ mutationFn: () => api.post(`/api/invoices/${id}/read`), onSuccess: done, onError: err })
   const del = useMutation({ mutationFn: () => api.del(`/api/invoices/${id}`), onSuccess: () => { refresh(); onClose() }, onError: err })
@@ -390,8 +395,24 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                     ))}
                   </div>
                 ) : <p className="text-sm text-slate-500">{t('inv_no_payment')}</p>}
+                {inv.planned && (
+                  <div className={inv.planned.late ? 'space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'space-y-2 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50'}>
+                    <div className="flex items-start gap-2">
+                      <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div>
+                        <div className="font-medium">{t('inv_planned_title', { d: fmtDate(inv.planned.date, locale) })}{inv.planned.account && <span className="font-normal"> · {inv.planned.account.code} {inv.planned.account.name}</span>}</div>
+                        <div className="text-xs opacity-80">{t(inv.planned.late ? 'inv_plan_late_help' : 'inv_plan_help_short')}</div>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setPlanning(true)}>{t('edit')}</button>
+                      <button className="btn-ghost px-2 py-1 text-xs" disabled={unplan.isPending} onClick={() => unplan.mutate()}>{t('inv_plan_cancel')}</button>
+                    </div>
+                  </div>
+                )}
                 {num(inv.remaining) > 0 && (
                   <div className="flex flex-wrap gap-2">
+                    {!sent && !inv.planned && <button className="btn-secondary flex-1" onClick={() => setPlanning(true)}><CalendarClock className="h-4 w-4" /> {t('inv_plan')}</button>}
                     <button className="btn-secondary flex-1" onClick={() => setLinking(true)}><Link2 className="h-4 w-4" /> {t('inv_link_payment')}</button>
                     <button className="btn-secondary flex-1" onClick={() => setPaying(true)}><Banknote className="h-4 w-4" /> {t(sent ? 'inv_mark_received' : 'inv_mark_paid')}</button>
                   </div>
@@ -408,6 +429,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
       )}
       {inv && linking && <LinkPaymentSheet inv={inv} onClose={() => setLinking(false)} onDone={() => { setLinking(false); done() }} />}
       {inv && paying && <PaySheet inv={inv} onClose={() => setPaying(false)} onDone={() => { setPaying(false); done() }} />}
+      {inv && planning && <PlanSheet inv={inv} onClose={() => setPlanning(false)} onDone={() => { setPlanning(false); done() }} />}
       <TxSheet id={openTx} onClose={() => { setOpenTx(null); done() }} />
     </Sheet>
   )
@@ -454,8 +476,8 @@ function LinkPaymentSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () 
 function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void; onDone: () => void }) {
   const { t } = useI18n()
   const toast = useToast()
-  const [account, setAccount] = useState<number | null>(null)
-  const [date, setDate] = useState(today())
+  const [account, setAccount] = useState<number | null>(inv.planned?.account?.id ?? null)
+  const [date, setDate] = useState(inv.planned?.date ?? today())
   const pay = useMutation({
     mutationFn: () => api.post(`/api/invoices/${inv.id}/pay`, { account_id: account, date }),
     onSuccess: () => { toast(t('saved')); onDone() },
@@ -468,6 +490,41 @@ function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
         <Field label={t(inv.direction === 'out' ? 'received_on' : 'paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
         <Field label={t('date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <button className="btn-primary w-full" disabled={!account || pay.isPending} onClick={() => pay.mutate()}>{t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}</button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** Note a payment ordered in e-banking: books nothing, the import recognises it by account, date and amount. */
+function PlanSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const { accounts } = useAccounts()
+  // the account of the last plan, else the bank account statements come to (it has an IBAN)
+  const usable = accounts.filter((a) => ['bank', 'credit_card', 'cash'].includes(a.kind) && !a.is_group && a.is_active)
+  const last = Number((() => { try { return localStorage.getItem('finn.plan_account') } catch { return null } })())
+  const banks = usable.filter((a) => a.kind === 'bank')
+  const firstBank = (usable.find((a) => a.id === last) ?? banks.find((a) => a.iban) ?? banks[0])?.id ?? null
+  const [account, setAccount] = useState<number | null>(inv.planned?.account?.id ?? null)
+  const due = inv.due_date && inv.due_date >= today() ? inv.due_date : today()
+  const [date, setDate] = useState(inv.planned?.date ?? due)
+  const chosen = account ?? firstBank
+  const plan = useMutation({
+    mutationFn: () => api.put<Invoice>(`/api/invoices/${inv.id}/plan`, { account_id: chosen, date }),
+    onSuccess: (r) => {
+      try { localStorage.setItem('finn.plan_account', String(chosen)) } catch { /* private mode */ }
+      toast(t(r.status === 'paid' ? 'inv_plan_found' : 'inv_plan_saved'))
+      onDone()
+    },
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
+  return (
+    <Sheet open onClose={onClose} title={t('inv_plan')}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-500">{t('inv_plan_help', { v: money(inv.remaining) })}</p>
+        <Field label={t('paid_from')}><AccountPicker value={chosen} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
+        <Field label={t('inv_plan_date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <button className="btn-primary w-full" disabled={!chosen || !date || plan.isPending} onClick={() => plan.mutate()}>{t('inv_plan')}</button>
       </div>
     </Sheet>
   )

@@ -392,7 +392,8 @@ def build_server() -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def invoices(status: str | None = "open,draft") -> list[dict]:
-        """Invoices (bills to pay): issuer, amount, due date, remaining, overdue, linked payments.
+        """Invoices (bills to pay): issuer, amount, due date, remaining, overdue, planned payment (an
+        e-banking order noted, not booked; late = the statements passed it), linked payments.
         status: comma separated among draft (being read / incomplete), open, paid; empty for all."""
         from .routers import invoices as inv_api
 

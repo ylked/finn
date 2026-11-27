@@ -349,12 +349,16 @@ class Invoice(TimestampMixin, Base):
     transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"),
                                                        index=True)
     paid_date: Mapped[dt.date | None] = mapped_column(Date)
+    # a bill whose payment is ordered in e-banking: when and from where (nothing booked until it shows)
+    planned_date: Mapped[dt.date | None] = mapped_column(Date)
+    planned_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     merchant: Mapped[Merchant | None] = relationship()
     account: Mapped[Account | None] = relationship(foreign_keys=[account_id])
     party_account: Mapped[Account | None] = relationship(foreign_keys=[party_account_id])
+    planned_account: Mapped[Account | None] = relationship(foreign_keys=[planned_account_id])
     transaction: Mapped[Transaction | None] = relationship()
     documents: Mapped[list[Receipt]] = relationship(order_by="Receipt.id")
 
@@ -362,6 +366,8 @@ class Invoice(TimestampMixin, Base):
         CheckConstraint("status in ('draft','open','paid')", name="ck_invoice_status"),
         CheckConstraint("direction in ('in','out')", name="ck_invoice_direction"),
         CheckConstraint("direction = 'in' OR party_account_id IS NOT NULL", name="ck_invoice_out_party"),
+        CheckConstraint("(planned_date IS NULL OR direction = 'in') AND (planned_account_id IS NULL OR planned_date IS NOT NULL)",
+                        name="ck_invoice_plan"),
         Index("ix_invoice_ledger_status", "ledger_id", "status", "due_date"),
         # numbers of the invoices sent are unique (a client pays by its reference)
         Index("uq_invoice_out_number", "ledger_id", "number", unique=True, postgresql_where=text("direction = 'out'")),
