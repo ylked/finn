@@ -136,6 +136,8 @@ export interface Invoice {
   account: { id: number; code: string; name: string } | null
   description: string | null
   transaction_id: number | null
+  /** the bill of a debt already in the books (a credit card's): paid by a transfer to it */
+  settles?: boolean
   split?: boolean
   paid_date: string | null
   remaining: string | null

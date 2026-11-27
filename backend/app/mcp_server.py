@@ -398,7 +398,7 @@ def build_server() -> MCPServer:
         from .routers import invoices as inv_api
 
         with _Call() as (db, c):
-            out = inv_api.list_invoices(status or None, c, db)
+            out = inv_api.list_invoices(status or None, c=c, db=db)
             for x in out:
                 x.pop("documents", None)
             return _jsonable(out)

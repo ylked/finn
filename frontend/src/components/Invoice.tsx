@@ -384,7 +384,8 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
             </div>
             {inv.status === 'draft' && <p className="text-xs text-slate-500">{t('inv_booking_help')}</p>}
 
-            {(inv.transaction_id || (sent && inv.status !== 'draft')) && (
+            {/* booked: its own entry, or the bill of a debt already in the books (a card's) */}
+            {inv.status !== 'draft' && (
               <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <div className="label mb-0">{t('inv_payments')}</div>
                 {inv.payments?.length ? (
@@ -489,6 +490,9 @@ function LinkPaymentSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () 
   )
 }
 
+/** Accounts a bill cannot be paid from: the card it is the bill of. */
+const payingAccounts = (inv: Invoice) => (inv.settles && inv.account_id ? [inv.account_id] : [])
+
 function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void; onDone: () => void }) {
   const { t } = useI18n()
   const toast = useToast()
@@ -503,7 +507,7 @@ function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
     <Sheet open onClose={onClose} title={t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}>
       <div className="space-y-3">
         <p className="text-sm text-slate-500">{t(inv.direction === 'out' ? 'inv_received_help' : 'inv_pay_help', { v: money(inv.remaining) })}</p>
-        <Field label={t(inv.direction === 'out' ? 'received_on' : 'paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
+        <Field label={t(inv.direction === 'out' ? 'received_on' : 'paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} exclude={payingAccounts(inv)} /></Field>
         <Field label={t('date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <button className="btn-primary w-full" disabled={!account || pay.isPending} onClick={() => pay.mutate()}>{t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}</button>
       </div>
@@ -517,7 +521,7 @@ function PlanSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void
   const toast = useToast()
   const { accounts } = useAccounts()
   // the account of the last plan, else the bank account statements come to (it has an IBAN)
-  const usable = accounts.filter((a) => ['bank', 'credit_card', 'cash'].includes(a.kind) && !a.is_group && a.is_active)
+  const usable = accounts.filter((a) => ['bank', 'credit_card', 'cash'].includes(a.kind) && !a.is_group && a.is_active && !payingAccounts(inv).includes(a.id))
   const last = Number((() => { try { return localStorage.getItem('finn.plan_account') } catch { return null } })())
   const banks = usable.filter((a) => a.kind === 'bank')
   const firstBank = (usable.find((a) => a.id === last) ?? banks.find((a) => a.iban) ?? banks[0])?.id ?? null
@@ -538,7 +542,7 @@ function PlanSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void
     <Sheet open onClose={onClose} title={t('inv_plan')}>
       <div className="space-y-3">
         <p className="text-sm text-slate-500">{t('inv_plan_help', { v: money(inv.remaining) })}</p>
-        <Field label={t('paid_from')}><AccountPicker value={chosen} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
+        <Field label={t('paid_from')}><AccountPicker value={chosen} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} exclude={payingAccounts(inv)} /></Field>
         <Field label={t('inv_plan_date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <button className="btn-primary w-full" disabled={!chosen || !date || plan.isPending} onClick={() => plan.mutate()}>{t('inv_plan')}</button>
       </div>

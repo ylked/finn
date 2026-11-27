@@ -572,6 +572,8 @@ def plan(db: Session, ledger: Ledger, inv: Invoice, account_id: int, date: dt.da
     acc = db.get(Account, account_id)
     if acc is None or acc.ledger_id != ledger.id or acc.kind not in PAYMENT_KINDS or acc.is_group:
         raise AccountingError("Choose a bank, card or cash account")
+    if acc.id == inv.account_id and settled_account(db, inv) is not None:
+        raise AccountingError("Choose the account the bill will be paid from")
     inv.planned_date, inv.planned_account_id = date, acc.id
     db.flush()
     return after_booking(db, ledger, inv)
