@@ -245,9 +245,15 @@ def test_credit_card_bill_settles_the_card(client, accounts):
     assert Decimal(str(inv["remaining"])) == 120
     assert client.get("/api/invoices/summary").json()["open_count"] == 1
 
+    # its payment can be planned like any bill, from anything but the card itself
+    assert client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": card, "date": "2026-04-15"}).status_code == 422
+    assert client.post(f"/api/invoices/{inv['id']}/pay", json={"account_id": card, "date": "2026-04-15"}).status_code == 422
+    inv = client.put(f"/api/invoices/{inv['id']}/plan", json={"account_id": bank, "date": "2026-04-15"}).json()
+    assert inv["planned"]["account"]["id"] == bank and inv["status"] == "open"
+
     # paid from the bank: a transfer bank -> card tagged with the bill
     inv = client.post(f"/api/invoices/{inv['id']}/pay", json={"account_id": bank, "date": "2026-04-15"}).json()
-    assert inv["status"] == "paid" and len(inv["payments"]) == 1
+    assert inv["status"] == "paid" and len(inv["payments"]) == 1 and inv["planned"] is None
     pay = inv["payments"][0]["transaction"]
     assert {ln["account_code"]: Decimal(ln["amount"]) for ln in pay["lines"]} == {"1020": Decimal("-120"), "2051": Decimal("120")}
     accs = {x["code"]: x for x in client.get("/api/accounts").json()}
