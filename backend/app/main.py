@@ -15,6 +15,7 @@ from .db import engine
 from .mcp_server import MCPHost
 from .routers import (
     accounts,
+    contacts,
     imports,
     inbox,
     insights,
@@ -24,6 +25,7 @@ from .routers import (
     receipts,
     reconcile,
     reports,
+    share,
     tokens,
     transactions,
 )
@@ -88,7 +90,7 @@ api.add_middleware(
 
 for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
           reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router,
-          openitems.router):
+          openitems.router, contacts.router, share.router):
     api.include_router(r)
 
 

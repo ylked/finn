@@ -44,6 +44,7 @@ def _out(db: Session, inv: Invoice, rem: Decimal | None = None, detail: bool = F
         "status": inv.status,
         "direction": inv.direction,
         "party": {"id": party.id, "code": party.code, "name": party.name} if party else None,
+        "sent_at": inv.sent_at,
         "reading": reading,
         "issuer": inv.issuer,
         "merchant": brief(inv.merchant),
@@ -179,24 +180,32 @@ def qr_bill(iid: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
         raise HTTPException(422, str(e)) from e
 
 
+def render_pdf(db: Session, ledger: Ledger, inv: Invoice, lang: str | None = None) -> tuple[str, bytes]:
+    """(file name, PDF) of an invoice sent, with its payment part."""
+    from ..books import qrbill
+    from ..reports.render import invoice_pdf as render
+
+    bill = svc.qr_bill(db, ledger, inv)
+    try:
+        _, cred = qrbill.creditor(ledger)
+    except qrbill.QrBillError as e:
+        raise AccountingError(str(e)) from e
+    items = [{"date": ln.transaction.date, "description": ln.transaction.description, "memo": ln.memo,
+              "amount": ln.amount} for ln in svc.items(db, inv)]
+    content = render(inv=inv, bill=bill, creditor=cred.__dict__, lang=lang or ledger.locale or "fr", items=items)
+    return f"facture_{inv.number}.pdf", content
+
+
 @router.get("/{iid}/pdf")
 def invoice_pdf(iid: int, lang: str | None = None, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     """The invoice sent, with its payment part, as PDF."""
     from fastapi import Response
 
-    from ..books import qrbill
-    from ..reports.render import invoice_pdf as render
-
     inv = _get(db, c, iid)
     try:
-        bill = svc.qr_bill(db, c.ledger, inv)
-        _, cred = qrbill.creditor(c.ledger)
-    except (AccountingError, qrbill.QrBillError) as e:
+        name, content = render_pdf(db, c.ledger, inv, lang)
+    except AccountingError as e:
         raise HTTPException(422, str(e)) from e
-    items = [{"date": ln.transaction.date, "description": ln.transaction.description, "memo": ln.memo,
-              "amount": ln.amount} for ln in svc.items(db, inv)]
-    content = render(inv=inv, bill=bill, creditor=cred.__dict__, lang=lang or c.ledger.locale or "fr", items=items)
-    name = f"facture_{inv.number}.pdf"
     return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 

@@ -1,55 +1,80 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, FilePlus2, FileText, Link2, Sparkles, Unlink } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, CheckCircle2, FilePlus2, FileText, Link2, Mail, Sparkles, Unlink, UserPlus } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ContactCard, ContactSheet, useContacts } from '../components/Contact'
 import { InvoiceStatus, NewSentInvoiceSheet } from '../components/Invoice'
 import { TxSheet } from '../components/Tx'
 import { Badge, Empty, Money, PageTitle, Spinner, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { cls, fmtDate, money, num } from '../lib/format'
 import { useI18n } from '../lib/i18n'
-import type { OpenItems, OpenItemsOverview, OpenLine, OpenMatch } from '../lib/types'
+import type { Contact, OpenItems, OpenItemsOverview, OpenLine, OpenMatch } from '../lib/types'
 
-/** Who owes what: people's and suppliers' accounts, item by item, and what settled each item. */
+/** People (and organisations, suppliers): who owes what, item by item, and what settled each item. */
 export function OpenItemsPage() {
   const { t } = useI18n()
   const [sp, setSp] = useSearchParams()
   const id = sp.get('account') ? Number(sp.get('account')) : null
   const q = useQuery({ queryKey: ['open-items'], queryFn: () => api.get<OpenItemsOverview>('/api/open-items') })
+  const contacts = useContacts()
+  const [creating, setCreating] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const select = (v: number | null) => { const n = new URLSearchParams(sp); if (v == null) n.delete('account'); else n.set('account', String(v)); setSp(n) }
 
   if (id != null) return <AccountItems id={id} onBack={() => select(null)} />
+  const open = new Map((q.data?.accounts ?? []).map((a) => [a.account_id, a]))
+  // people first by what is at stake; without a balance, only the active ones (or all on demand)
+  const rows = (kind: Contact['kind']) => (contacts.data ?? [])
+    .filter((c) => c.kind === kind && (showAll || num(c.balance) !== 0 || (open.get(c.account.id)?.open_lines ?? 0) > 0 || c.account.is_active))
+    .sort((a, b) => Math.abs(num(b.balance)) - Math.abs(num(a.balance)) || a.name.localeCompare(b.name))
+  const people = rows('person')
+  const orgs = rows('organisation')
+  const suppliers = (q.data?.accounts ?? []).filter((a) => a.kind === 'payable')
+  const row = (key: number, name: string, code: string, v: number, n: number, extra?: ReactNode) => (
+    <button key={key} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => select(key)}>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 truncate text-sm font-medium">{name} <span className="font-mono text-xs font-normal text-slate-400">{code}</span>{extra}</div>
+        <div className="text-xs text-slate-500">
+          {v > 0 ? t('oi_owes_me') : v < 0 ? t('oi_i_owe_them') : t('oi_settled_up')}
+          {n > 0 && <> · {t('oi_n_open', { n })}</>}
+        </div>
+      </div>
+      <Money value={Math.abs(v)} className={cls('text-sm font-medium', v > 0 ? 'text-emerald-700 dark:text-emerald-400' : v < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-400')} />
+    </button>
+  )
+  const contactRow = (c: Contact) => row(c.account.id, c.name, c.account.code, num(c.balance), open.get(c.account.id)?.open_lines ?? 0,
+    <>{c.email && <Mail className="h-3 w-3 text-slate-400" aria-label={c.email} />}{c.share_url && <Link2 className="h-3 w-3 text-slate-400" aria-label={t('ct_share_active')} />}</>)
   return (
     <div className="space-y-4">
-      <PageTitle>{t('nav_open_items')}</PageTitle>
+      <PageTitle actions={<button className="btn-secondary" onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" /> {t('ct_new')}</button>}>{t('nav_open_items')}</PageTitle>
       <p className="text-sm text-slate-500">{t('oi_help')}</p>
-      {q.isLoading || !q.data ? <Spinner /> : (
+      {q.isLoading || !q.data || !contacts.data ? <Spinner /> : (
         <>
           <div className="grid grid-cols-2 gap-3">
             <div className="card p-3 md:p-4"><div className="text-xs text-slate-500">{t('oi_owed_to_me')}</div><Money value={q.data.owed_to_me} className="text-lg font-semibold text-emerald-700 dark:text-emerald-400 md:text-xl" /></div>
             <div className="card p-3 md:p-4"><div className="text-xs text-slate-500">{t('oi_i_owe')}</div><Money value={q.data.i_owe} className="text-lg font-semibold text-red-600 dark:text-red-400 md:text-xl" /></div>
           </div>
-          {!q.data.accounts.length ? <Empty>{t('oi_none')}</Empty> : (
-            <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
-              {q.data.accounts.map((a) => {
-                const v = num(a.owed_to_me)
-                return (
-                  <button key={a.account_id} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => select(a.account_id)}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{a.name} <span className="font-mono text-xs text-slate-400">{a.code}</span></div>
-                      <div className="text-xs text-slate-500">
-                        {v > 0 ? t('oi_owes_me') : v < 0 ? t('oi_i_owe_them') : t('oi_settled_up')}
-                        {a.open_lines > 0 && <> · {t('oi_n_open', { n: a.open_lines })}</>}
-                      </div>
-                    </div>
-                    <Money value={Math.abs(v)} className={cls('text-sm font-medium', v > 0 ? 'text-emerald-700 dark:text-emerald-400' : v < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-400')} />
-                  </button>
-                )
-              })}
-            </div>
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold">{t('ct_people')} <span className="font-normal text-slate-500">({people.length})</span></h2>
+            {!people.length ? <Empty>{t('oi_none')}</Empty> : <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">{people.map(contactRow)}</div>}
+          </section>
+          {orgs.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold">{t('ct_organisations')}</h2>
+              <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">{orgs.map(contactRow)}</div>
+            </section>
           )}
+          {suppliers.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold">{t('ct_suppliers')}</h2>
+              <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">{suppliers.map((a) => row(a.account_id, a.name, a.code, num(a.owed_to_me), a.open_lines))}</div>
+            </section>
+          )}
+          {!showAll && (contacts.data ?? []).some((c) => !c.account.is_active) && <button className="btn-ghost text-sm" onClick={() => setShowAll(true)}>{t('ct_show_inactive')}</button>}
         </>
       )}
+      <ContactSheet open={creating} onClose={() => setCreating(false)} onSaved={(c) => select(c.account.id)} />
     </div>
   )
 }
@@ -89,6 +114,7 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
         <Money value={Math.abs(bal)} className={cls('text-xl font-semibold', bal > 0 ? 'text-emerald-700 dark:text-emerald-400' : bal < 0 ? 'text-red-600 dark:text-red-400' : '')} />
       </div>
       <p className="text-xs text-slate-500">{t('oi_sign_help')}</p>
+      {d.account.kind === 'receivable' && <ContactCard accountId={d.account.id} />}
 
       {d.suggestions.length > 0 && (
         <section className="space-y-2">

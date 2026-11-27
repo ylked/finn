@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Banknote, CalendarClock, CheckCircle2, Download, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink, UserPlus } from 'lucide-react'
+import { AlertTriangle, Banknote, CalendarClock, CheckCircle2, Mail, Download, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, qs } from '../lib/api'
@@ -8,6 +8,7 @@ import { useAccounts, useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { Account, DocKind, Invoice, OpenItems, QrBill, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
+import { EmailSheet, useContactOf } from './Contact'
 import { DocList, isImage } from './Docs'
 import { MerchantLogo } from './Merchant'
 import { TxRow, TxSheet, txAmount } from './Tx'
@@ -205,7 +206,7 @@ export function NewSentInvoiceSheet({ open, onClose, onCreated, initial }: {
   }, [items.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const total = owed.filter((l) => picked.has(l.line_id)).reduce((s, l) => s + Math.abs(num(l.amount)), 0)
   const add = useMutation({
-    mutationFn: (name: string) => api.post<Account>('/api/accounts/persons', { name, owed_to_me: true }),
+    mutationFn: (name: string) => api.post<Account>('/api/accounts/persons', { name }),
     onSuccess: (a) => { refreshLedger(); setParty(a.id); setAdding(null) },
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
@@ -370,6 +371,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                   <div><div className="text-xs text-slate-500">{t('inv_reference')}</div><span className="break-all font-mono text-xs">{inv.reference}</span></div>
                 </div>
                 <div className="text-sm">{t('inv_client')} : <Link className="font-medium underline" to={`/open-items?account=${inv.party?.id}`}>{inv.party?.name}</Link></div>
+                {inv.status !== 'draft' && inv.party && <SendInvoice inv={inv} onSent={done} />}
                 {inv.items && <SentItems items={inv.items} />}
                 <SentFields f={sf} set={(p) => setSf((x) => ({ ...x, ...p }))} />
               </>
@@ -432,6 +434,20 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
       {inv && planning && <PlanSheet inv={inv} onClose={() => setPlanning(false)} onDone={() => { setPlanning(false); done() }} />}
       <TxSheet id={openTx} onClose={() => { setOpenTx(null); done() }} />
     </Sheet>
+  )
+}
+
+/** E-mail an invoice sent (with its PDF) to the person. */
+function SendInvoice({ inv, onSent }: { inv: Invoice; onSent: () => void }) {
+  const { t, locale } = useI18n()
+  const c = useContactOf(inv.party?.id ?? null)
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button className="btn-secondary" disabled={!c.data} onClick={() => setOpen(true)}><Mail className="h-4 w-4" /> {t('ct_email_invoice')}</button>
+      <span className="text-xs text-slate-500">{inv.sent_at ? t('ct_sent_on', { d: fmtDate(inv.sent_at.slice(0, 10), locale) }) : t('ct_not_sent')}</span>
+      {c.data && open && <EmailSheet contactId={c.data.id} invoiceId={inv.id} open onClose={() => setOpen(false)} onSent={onSent} />}
+    </div>
   )
 }
 

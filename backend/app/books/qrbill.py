@@ -130,6 +130,15 @@ def validate_settings(cfg: dict) -> dict:
     if iban and (not iban_valid(iban) or iban[:2] not in ("CH", "LI")):
         raise QrBillError("iban: not a valid Swiss IBAN or QR-IBAN")
     out["iban"] = iban
+    # how people can pay me without an invoice, and where they answer
+    twint = re.sub(r"[\s.\-/]", "", str(cfg.get("twint") or ""))
+    if twint and not re.fullmatch(r"(\+41|0041|0)7\d{8}", twint):
+        raise QrBillError("twint: a Swiss mobile number (079 123 45 67)")
+    out["twint"] = str(cfg.get("twint") or "").strip()
+    email = str(cfg.get("email") or "").strip()
+    if email and not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", email):
+        raise QrBillError("email: not an e-mail address")
+    out["email"] = email
     try:
         out["due_days"] = max(0, min(365, int(cfg.get("due_days") or 30)))
     except (TypeError, ValueError):

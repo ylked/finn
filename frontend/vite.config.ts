@@ -27,7 +27,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        // the API, and the pages shared with people (served by the server, not the app)
+        navigateFallbackDenylist: [/^\/api\//, /^\/s\//, /^\/mcp/],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [],
       },

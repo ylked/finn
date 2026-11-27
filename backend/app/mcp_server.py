@@ -574,11 +574,13 @@ def build_server() -> MCPServer:
     @mcp.tool(annotations=WRITE)
     def create_person(
         name: str,
-        owed_to_me: Annotated[bool, Field(description="True: asset (they owe the user); False: liability")] = True,
+        organisation: Annotated[bool, Field(description="True for a company / institution (not a person)")] = False,
     ) -> dict:
-        """Create a per-person receivable account, used when paying for someone and when they pay back."""
+        """Create a person's running account (one per person, under 1100): what they owe me is positive,
+        what I owe them negative. Used when paying for someone, when they pay back or pay for me."""
         with _Call(write=True) as (db, c):
-            a = accounts_api.create_person(schemas.PersonIn(name=name, owed_to_me=owed_to_me), c, db)
+            a = accounts_api.create_person(
+                schemas.PersonIn(name=name, kind="organisation" if organisation else "person"), c, db)
             return {"code": a.code, "name": a.name, "type": a.type}
 
     return mcp

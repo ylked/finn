@@ -121,6 +121,7 @@ export interface Invoice {
   status: InvoiceStatus
   direction: 'in' | 'out'
   party: { id: number; code: string; name: string } | null
+  sent_at?: string | null
   reading: boolean
   issuer: string | null
   merchant: MerchantBrief | null
@@ -291,6 +292,29 @@ export interface OpenItems {
   invoices: OpenInvoice[]
   suggestions: { line_ids: number[]; amount: string; lines: OpenLine[] }[]
 }
+
+/** The person (or organisation) behind a running account: + they owe me, - I owe them. */
+export interface Contact {
+  id: number
+  kind: 'person' | 'organisation'
+  name: string
+  account: { id: number; code: string; name: string; is_active: boolean }
+  street: string | null
+  building: string | null
+  postcode: string | null
+  town: string | null
+  country: string
+  email: string | null
+  phone: string | null
+  iban: string | null
+  locale: 'fr' | 'en' | null
+  notes: string | null
+  share_url: string | null
+  shared_at: string | null
+  balance: string
+}
+
+export interface EmailDraft { to: string; subject: string; body: string; can_send: boolean; attach: string | null }
 
 export interface OpenItemsOverview {
   owed_to_me: string
