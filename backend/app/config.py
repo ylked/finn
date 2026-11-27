@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     oidc_allowed_emails: str = ""  # comma separated; empty = any
     oidc_end_session: bool = True
 
+    # e-mail (invoices, statements to people): SMTP; empty host = sending disabled
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""  # "Name <address>"; defaults to the user
+    smtp_security: str = "starttls"  # starttls | ssl | none
+
     # AI (OpenAI-compatible)
     ai_base_url: str = ""
     ai_api_key: str = ""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session, selectinload
@@ -38,9 +39,26 @@ def _tree_rows(accounts: list[Account], bal: dict[int, Decimal], types: tuple[st
     return rows
 
 
+def _presented(accounts: list[Account], raw: dict[int, Decimal]) -> list:
+    """The accounts as the balance sheet shows them. A person's running account (receivable) whose balance
+    is in their favour is a debt: it moves to the people group on the other side (2100 / 1100), as assets
+    and liabilities towards different people are never netted. The books are untouched."""
+    groups = {t: next((a for a in sorted(accounts, key=lambda x: x.code)
+                       if a.kind == "receivable" and a.is_group and a.type == t), None) for t in ("asset", "liability")}
+    out = []
+    for a in accounts:
+        other = "liability" if a.type == "asset" else "asset"
+        if (a.kind == "receivable" and not a.is_group and a.type in groups and groups[other] is not None
+                and natural(raw.get(a.id, ZERO), a.type) < 0):
+            a = SimpleNamespace(id=a.id, code=a.code, name=a.name, is_group=False, kind=a.kind,
+                                type=other, parent_id=groups[other].id)
+        out.append(a)
+    return out
+
+
 def balance_sheet(db: Session, ledger: Ledger, at: dt.date) -> dict:
-    accounts = list(db.scalars(select(Account).where(Account.ledger_id == ledger.id)))
     raw = balances(db, ledger.id, end=at)
+    accounts = _presented(list(db.scalars(select(Account).where(Account.ledger_id == ledger.id))), raw)
     bal = rollup(accounts, raw)
     total_assets = sum((natural(raw.get(a.id, ZERO), a.type) for a in accounts if a.type == "asset"), ZERO)
     total_liab = sum((natural(raw.get(a.id, ZERO), a.type) for a in accounts if a.type == "liability"), ZERO)

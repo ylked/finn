@@ -176,10 +176,10 @@ def next_sibling_code(db: Session, ledger_id: int, base: Account) -> str:
     return str(c)
 
 
-def create_person_account(db: Session, ledger_id: int, name: str, owed_to_me: bool = True) -> Account:
-    """Create a per-person sub-account under the 'advances to people' (asset) or
-    'money owed to people' (liability) group."""
-    typ = "asset" if owed_to_me else "liability"
+def create_person_account(db: Session, ledger_id: int, name: str) -> Account:
+    """Create a person's running account under 'advances to people' (asset). One account each: its balance
+    goes either way, and the balance sheet shows a balance in their favour as a debt (reports.service)."""
+    typ = "asset"
     parent = db.scalar(
         select(Account)
         .where(Account.ledger_id == ledger_id, Account.kind == "receivable", Account.type == typ, Account.is_group)

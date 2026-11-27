@@ -11,6 +11,7 @@ from ..auth import Ctx, ctx, writer
 from ..config import get_settings
 from ..db import get_db
 from ..books.statement import redate
+from ..books import contacts
 from ..models import ACCOUNT_KINDS, ACCOUNT_TYPES, Account, ClassificationRule, JournalLine
 from ..schemas import AccountIn, AccountOut, AccountPatch, LedgerSettingsIn, OpeningIn, PersonIn
 
@@ -172,7 +173,8 @@ def opening(account_id: int, body: OpeningIn, c: Ctx = Depends(writer), db: Sess
 @router.post("/accounts/persons", response_model=AccountOut)
 def create_person(body: PersonIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
     try:
-        acc = create_person_account(db, c.ledger.id, body.name.strip(), body.owed_to_me)
+        acc = create_person_account(db, c.ledger.id, body.name.strip())
+        contacts.ensure(db, acc).kind = body.kind
     except AccountingError as e:
         raise HTTPException(422, str(e)) from e
     apply_rules_to_unclassified(db, c.ledger.id)

@@ -503,7 +503,7 @@ function PersonSheet({ open, onClose, lines, payKey, onApply }: { open: boolean;
   }, [open, total])
 
   const createPerson = useMutation({
-    mutationFn: () => api.post<Account>('/api/accounts/persons', { name: newName, owed_to_me: total > 0 }),
+    mutationFn: () => api.post<Account>('/api/accounts/persons', { name: newName }),
     onSuccess: (a) => {
       refresh()
       setPerson(a.id)

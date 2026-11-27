@@ -81,11 +81,13 @@ INVOICE_LABELS = {
            "description": "Désignation", "amount": "Montant", "total": "Total", "paid": "Déjà payé", "to_pay": "À payer",
            "receipt": "Récépissé", "payment_part": "Section paiement", "account": "Compte / Payable à",
            "additional": "Informations supplémentaires", "payable_by": "Payable par (nom/adresse)",
+           "payable_by_known": "Payable par",
            "currency": "Monnaie", "acceptance": "Point de dépôt"},
     "en": {"invoice": "Invoice", "date": "Date", "due": "Due", "reference": "Reference",
            "description": "Description", "amount": "Amount", "total": "Total", "paid": "Already paid", "to_pay": "To pay",
            "receipt": "Receipt", "payment_part": "Payment part", "account": "Account / Payable to",
            "additional": "Additional information", "payable_by": "Payable by (name/address)",
+           "payable_by_known": "Payable by",
            "currency": "Currency", "acceptance": "Acceptance point"},
 }
 

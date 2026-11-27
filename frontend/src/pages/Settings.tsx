@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, KeyRound, Trash2 } from 'lucide-react'
+import { KeyRound, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { CopyButton } from '../components/Copy'
 import { Field, PageTitle, Segmented, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { fmtDate } from '../lib/format'
@@ -123,8 +124,8 @@ export function SettingsPage() {
 type ApiToken = { id: number; name: string; prefix: string; can_write: boolean; created_at: string; last_used_at: string | null; expires_at: string | null }
 type McpInfo = { enabled: boolean; url: string; inbox_url: string; oauth: boolean }
 
-type Invoicing = { name: string; street: string; building: string; postcode: string; town: string; country: string; iban: string; due_days: number }
-const EMPTY_INVOICING: Invoicing = { name: '', street: '', building: '', postcode: '', town: '', country: 'CH', iban: '', due_days: 30 }
+type Invoicing = { name: string; street: string; building: string; postcode: string; town: string; country: string; iban: string; due_days: number; twint: string; email: string }
+const EMPTY_INVOICING: Invoicing = { name: '', street: '', building: '', postcode: '', town: '', country: 'CH', iban: '', due_days: 30, twint: '', email: '' }
 
 /** Who invoices are from and where they are paid to: printed on the QR-bill. */
 function InvoicingCard() {
@@ -161,24 +162,11 @@ function InvoicingCard() {
           {iban && <p className="mt-1 text-xs text-slate-500">{qrIban ? t('invoicing_qr_iban') : t('invoicing_plain_iban')}</p>}
         </Field>
         <Field label={t('invoicing_due_days')} className="col-span-2"><input type="number" min={0} max={365} className="input" value={f.due_days} onChange={(e) => set({ due_days: Number(e.target.value) || 0 })} /></Field>
+        <Field label="TWINT" className="col-span-4" hint={t('invoicing_twint_help')}><input className="input" inputMode="tel" placeholder="079 123 45 67" value={f.twint} onChange={(e) => set({ twint: e.target.value })} /></Field>
+        <Field label={t('invoicing_email')} className="col-span-6" hint={t('invoicing_email_help')}><input type="email" className="input" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
       </div>
       <button className="btn-primary" disabled={!changed || save.isPending} onClick={() => save.mutate()}>{t('save')}</button>
     </div>
-  )
-}
-
-function CopyButton({ text }: { text: string }) {
-  const { t } = useI18n()
-  const [done, setDone] = useState(false)
-  return (
-    <button
-      type="button"
-      className="btn-secondary shrink-0 px-2.5"
-      onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) })}
-      aria-label={t('token_copy')}
-    >
-      {done ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-    </button>
   )
 }
 

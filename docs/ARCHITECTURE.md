@@ -126,6 +126,30 @@ links it at once. Once paid, the plan is cleared. When the account's statements 
 plus the window without the payment, the plan is *late* (the order failed or changed). "Mark as paid"
 stays for a payment already made: it books it at once, and the statement line reconciles with it.
 
+## People
+
+Each person has **one running account** (kind `receivable`, under 1100): what they owe me is positive,
+what I owe them negative, so their whole history (advances, refunds, offsets) is on one account and a
+match can settle both ways. The balance sheet never nets people against each other: a person's account
+whose balance is in their favour is shown among the debts, under the people group on the liability side
+(2100) (`reports.service._presented`); the books are untouched.
+
+The `contacts` table (migration 0012) holds what the books do not, one row per person's account (created on
+first use; the name stays the account's): person or organisation, structured address (the QR-bill's
+debtor, printed under "Payable by"), e-mail, phone, their IBAN (to pay them back), language, and the token
+of the page shared with them. Suppliers stay on 2000 (bills to pay) and shops are merchants.
+
+**Shared page** `/s/<token>` (`routers/share.py`, server-rendered, no login, outside `/api` and the PWA's
+navigation fallback): the balance, their invoices with QR-bill and PDF, how to pay without an invoice
+(TWINT, plain IBAN), and every entry on their account with its status. The token is 32 random URL-safe
+characters; renewing or disabling it closes the old link at once. `no-store`, `noindex`, no referrer, a
+CSP allowing nothing but inline styles.
+
+**E-mail** (`mailer.py`, SMTP settings `SMTP_*`, disabled while `SMTP_HOST` is empty): the server drafts the
+text (an invoice with its payment details, or the balance between us, plus the link when shared), the
+user edits and sends it; an invoice goes with its PDF and gets `sent_at`. Replies go to the invoicing
+setting's e-mail (`Reply-To`).
+
 ## Reconciliation
 
 `checks.py` compares books and statements per account. An entry on the account that no statement

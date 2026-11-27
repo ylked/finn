@@ -118,6 +118,35 @@ class Account(TimestampMixin, Base):
     )
 
 
+class Contact(TimestampMixin, Base):
+    """The person (or organisation) behind a receivable account: one running account each, whose balance
+    goes either way (they owe me, or I owe them). The name is the account's."""
+
+    __tablename__ = "contacts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), unique=True)
+    kind: Mapped[str] = mapped_column(String(12), default="person", server_default="person")
+    # structured address (as on a QR-bill)
+    street: Mapped[str | None] = mapped_column(String(70))
+    building: Mapped[str | None] = mapped_column(String(16))
+    postcode: Mapped[str | None] = mapped_column(String(16))
+    town: Mapped[str | None] = mapped_column(String(35))
+    country: Mapped[str] = mapped_column(String(2), default="CH", server_default="CH")
+    email: Mapped[str | None] = mapped_column(String(255))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    iban: Mapped[str | None] = mapped_column(String(34))  # theirs: to pay them back
+    locale: Mapped[str | None] = mapped_column(String(8))  # of the e-mails and the shared page
+    notes: Mapped[str | None] = mapped_column(Text)
+    # the page shared with them (/s/<token>): no token, no page
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True)
+    shared_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    account: Mapped[Account] = relationship()
+
+    __table_args__ = (CheckConstraint("kind in ('person','organisation')", name="ck_contact_kind"),)
+
+
 class Transaction(TimestampMixin, Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -352,6 +381,7 @@ class Invoice(TimestampMixin, Base):
     # a bill whose payment is ordered in e-banking: when and from where (nothing booked until it shows)
     planned_date: Mapped[dt.date | None] = mapped_column(Date)
     planned_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))  # last e-mailed
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 

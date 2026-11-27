@@ -407,10 +407,12 @@ def release(db: Session, inv: Invoice) -> None:
 
 def qr_bill(db: Session, ledger: Ledger, inv: Invoice) -> dict:
     """The payment part of an invoice sent: the QR code and what is printed next to it."""
-    from . import qrbill
+    from . import contacts, qrbill
 
     if inv.direction != "out":
         raise AccountingError("Only invoices sent have a payment part")
+    contact = contacts.of_account(db, inv.party_account_id)
+    debtor = contacts.debtor(contact)
     try:
         _, cred = qrbill.creditor(ledger)
         iban = inv.iban or ""
@@ -418,7 +420,7 @@ def qr_bill(db: Session, ledger: Ledger, inv: Invoice) -> dict:
         rem = remaining(db, inv) if inv.status != "draft" else (q(inv.amount) if inv.amount else None)
         amount = rem if rem and rem > 0 else None
         message = " ".join(x for x in (f"Facture {inv.number}", inv.description or "") if x)[:140]
-        data = qrbill.payload(iban, cred, amount, inv.currency, ref_type, inv.reference or "", message)
+        data = qrbill.payload(iban, cred, amount, inv.currency, ref_type, inv.reference or "", message, debtor)
     except qrbill.QrBillError as e:
         raise AccountingError(str(e)) from e
     return {
@@ -431,6 +433,9 @@ def qr_bill(db: Session, ledger: Ledger, inv: Invoice) -> dict:
         "currency": inv.currency,
         "message": message,
         "debtor": party_name(inv),
+        # printed under "payable by" when the address is known (otherwise a blank box)
+        "debtor_lines": [party_name(inv) or "", *contacts.address_lines(contact)] if debtor else None,
+        "debtor_address": [party_name(inv) or "", *contacts.address_lines(contact)],
     }
 
 

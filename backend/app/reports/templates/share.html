@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ t.title }} · {{ d.name }}</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --accent: #0f766e;
+          --owe: #b45309; --good: #047857; --chip: #f1f5f9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1120; --card: #111827; --ink: #e5e7eb; --muted: #94a3b8; --line: #1f2937; --accent: #2dd4bf;
+            --owe: #fbbf24; --good: #34d399; --chip: #1f2937; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  header .from { color: var(--muted); font-size: 14px; }
+  h1 { font-size: 22px; margin: 2px 0 16px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .hero .label { color: var(--muted); font-size: 14px; }
+  .hero .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .owe { color: var(--owe); } .good { color: var(--good); }
+  .inv { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 12px; }
+  @media (min-width: 640px) { .inv.open { grid-template-columns: 1fr 190px; } }
+  .inv .qr svg { width: 174px; height: 174px; background: #fff; padding: 6px; border-radius: 8px; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 14px; margin-top: 8px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-word; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  a.btn { display: inline-block; margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--accent);
+          color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
+  @media (prefers-color-scheme: dark) { a.btn { color: #042f2e; } }
+  .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+  .table { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .memo { color: var(--muted); font-size: 13px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="from">{{ me }}</div>
+    <h1>{{ t.title }} {{ t.for }} {{ d.name }}</h1>
+  </header>
+
+  <section class="card hero">
+    {% if d.balance > 0 %}
+      <div class="label">{{ t.owes }} {{ t.to }} {{ me }}</div><div class="big owe">{{ d.currency }} {{ money(d.balance) }}</div>
+    {% elif d.balance < 0 %}
+      <div class="label">{{ t.owed.format(me=me) }}</div><div class="big good">{{ d.currency }} {{ money(-d.balance) }}</div>
+    {% else %}
+      <div class="big good">{{ t.even }}</div>
+    {% endif %}
+    <div class="label">{{ t.updated }} {{ date(today) }}</div>
+  </section>
+
+  {% if d.invoices %}
+  <h2>{{ t.invoices }}</h2>
+  {% for i in d.invoices %}
+  <section class="card inv {% if i.bill %}open{% endif %}">
+    <div>
+      <strong>{{ t.invoice }} {{ i.number }}</strong> <span class="chip">{{ t.paid if i.status == 'paid' else t.open }}</span>
+      {% if i.description %}<div>{{ i.description }}</div>{% endif %}
+      <dl class="kv">
+        <dt>{{ t.amount }}</dt><dd>{{ i.currency }} {{ money(i.amount) }}</dd>
+        {% if i.issue_date %}<dt>{{ t.date }}</dt><dd>{{ date(i.issue_date) }}</dd>{% endif %}
+        {% if i.bill %}
+          {% if i.due_date %}<dt>{{ t.due }}</dt><dd>{{ date(i.due_date) }}</dd>{% endif %}
+          <dt>{{ t.remaining }}</dt><dd><strong>{{ i.currency }} {{ money(i.remaining) }}</strong></dd>
+          <dt>{{ t.account }}</dt><dd class="mono">{{ i.bill.iban }}</dd>
+          <dt>{{ t.reference }}</dt><dd class="mono">{{ i.bill.reference }}</dd>
+          <dt>{{ t.payable_to }}</dt><dd>{{ i.bill.creditor.name }}, {{ i.bill.creditor.postcode }} {{ i.bill.creditor.town }}</dd>
+          {% if d.pay.twint %}<dt>{{ t.twint }}</dt><dd class="mono">{{ d.pay.twint }}</dd>{% endif %}
+        {% endif %}
+      </dl>
+      <a class="btn" href="/s/{{ token }}/invoices/{{ i.id }}.pdf">{{ t.pdf }}</a>
+    </div>
+    {% if i.bill %}<div class="qr">{{ i.bill.svg|safe }}<div class="memo">{{ t.scan }}</div></div>{% endif %}
+  </section>
+  {% endfor %}
+  {% endif %}
+
+  {% if d.balance > 0 and (d.pay.twint or d.pay.iban) %}
+  <h2>{{ t.pay }}</h2>
+  <section class="card">
+    <div class="memo">{{ t.pay_help }}</div>
+    <dl class="kv">
+      {% if d.pay.twint %}<dt>{{ t.twint }}</dt><dd class="mono">{{ d.pay.twint }}</dd>{% endif %}
+      {% if d.pay.iban %}<dt>{{ t.account }}</dt><dd class="mono">{{ d.pay.iban }}</dd>
+      <dt>{{ t.payable_to }}</dt><dd>{{ d.pay.name }}{% if d.pay.town %}, {{ d.pay.town }}{% endif %}</dd>{% endif %}
+    </dl>
+  </section>
+  {% endif %}
+
+  <h2>{{ t.history }}</h2>
+  <section class="card table">
+    {% if d.history %}
+    <div class="memo" style="margin-bottom:8px">{{ t.sign_help }}</div>
+    <table>
+      <tr><th>{{ t.description }}</th><th class="num">{{ t.amount }}</th><th class="num">{{ t.balance }}</th></tr>
+      {% for h in d.history|reverse %}
+      <tr>
+        <td>{{ h.description }}{% if h.memo %}<div class="memo">{{ h.memo }}</div>{% endif %}
+          <div class="memo">{{ date(h.date) }} · <span class="chip">{{ t[h.status] if h.status in t else h.status }}{% if h.invoice %} · {{ t.invoice }} {{ h.invoice }}{% endif %}</span></div></td>
+        <td class="num {% if h.amount > 0 %}owe{% else %}good{% endif %}">{% if h.amount > 0 %}+{% endif %}{{ money(h.amount) }}</td>
+        <td class="num">{{ money(h.balance) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="memo">{{ t.empty }}</p>{% endif %}
+  </section>
+
+  <footer>
+    {% if d.pay.email %}{{ t.contact }} <a href="mailto:{{ d.pay.email }}" style="color:inherit">{{ d.pay.email }}</a><br>{% endif %}
+    {{ t.private }}
+  </footer>
+</main>
+</body>
+</html>

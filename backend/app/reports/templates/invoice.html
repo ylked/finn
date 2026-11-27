@@ -45,7 +45,7 @@
     <div class="from">
       <b>{{ c.name }}</b><br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}
     </div>
-    <div class="to">{{ debtor or "" }}</div>
+    <div class="to">{% for l in b.debtor_address %}{{ l }}<br>{% endfor %}</div>
     <h1>{{ t.invoice }} {{ inv.number }}</h1>
     {% if inv.description %}<p>{{ inv.description }}</p>{% endif %}
     <table class="meta">
@@ -70,7 +70,8 @@
       <div class="h">{{ t.account }}</div>
       <div class="v">{{ b.iban }}<br>{{ c.name }}<br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}</div>
       <div class="h">{{ t.reference }}</div><div class="v">{{ b.reference }}</div>
-      <div class="h">{{ t.payable_by }}</div><div class="box blank-r"></div>
+      {% if b.debtor_lines %}<div class="h">{{ t.payable_by_known }}</div><div class="v">{{ b.debtor_lines|join("<br>"|safe) }}</div>
+      {% else %}<div class="h">{{ t.payable_by }}</div><div class="box blank-r"></div>{% endif %}
       <div class="r-amount">
         <div class="row"><div><div class="h">{{ t.currency }}</div><div class="v">{{ b.currency }}</div></div>
           <div><div class="h">{{ t.amount }}</div>{% if b.amount %}<div class="v">{{ money(b.amount)|replace("’", " ") }}</div>{% else %}<div class="box blank-ra"></div>{% endif %}</div></div>
@@ -89,7 +90,8 @@
         <div class="v">{{ b.iban }}<br>{{ c.name }}<br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}</div>
         <div class="h">{{ t.reference }}</div><div class="v">{{ b.reference }}</div>
         {% if b.message %}<div class="h">{{ t.additional }}</div><div class="v">{{ b.message }}</div>{% endif %}
-        <div class="h">{{ t.payable_by }}</div><div class="box blank-p"></div>
+        {% if b.debtor_lines %}<div class="h">{{ t.payable_by_known }}</div><div class="v">{{ b.debtor_lines|join("<br>"|safe) }}</div>
+        {% else %}<div class="h">{{ t.payable_by }}</div><div class="box blank-p"></div>{% endif %}
       </div>
     </div>
   </div>

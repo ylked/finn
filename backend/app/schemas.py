@@ -61,7 +61,7 @@ class OpeningIn(BaseModel):
 
 class PersonIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    owed_to_me: bool = True
+    kind: str = Field("person", pattern="^(person|organisation)$")
 
 
 # ---------------------------------------------------------------- transactions
