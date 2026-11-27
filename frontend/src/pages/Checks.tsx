@@ -3,7 +3,7 @@ import { CheckCircle2, ChevronRight, Clock, FileWarning, GitMerge, Info } from '
 import { Link } from 'react-router-dom'
 import { Badge, Money, useToast } from '../components/ui'
 import { api } from '../lib/api'
-import { cls, fmtDate, num } from '../lib/format'
+import { cls, fmtDate, money, num } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 
 interface Item {
@@ -27,7 +27,7 @@ export interface AccountCheck {
   days_since: number | null
   stale: boolean
   reconciled_until: string | null
-  balance: { date: string; statement: string; books: string; difference: string; lines_complete: boolean } | null
+  balance: { date: string; statement: string; books: string; difference: string; in_transit: string; lines_complete: boolean } | null
   gaps: { after: string; before: string; missing_amount: string | null }[]
   unbooked: { entry_id: number; date: string; amount: string; description: string }[]
   unbooked_count: number
@@ -87,6 +87,7 @@ export function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: numbe
             <div><div className="text-xs text-slate-500">{t('difference')}</div><Money value={a.balance.difference} className={cls('font-medium', diff ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400')} /></div>
           </div>
         ) : <p className="flex items-center gap-1.5 text-xs text-slate-500"><Info className="h-3.5 w-3.5" /> {t('checks_no_balance')}</p>}
+        {a.balance && num(a.balance.in_transit) !== 0 && <p className="text-xs text-slate-500">{t('checks_in_transit', { v: money(a.balance.in_transit) })}</p>}
         {explained && <p className="text-xs text-slate-500">{t('checks_explained')}</p>}
         {a.balance && !a.balance.lines_complete && <Problem>{t('checks_lines_incomplete')}</Problem>}
         {a.gaps.map((g) => (

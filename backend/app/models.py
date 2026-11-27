@@ -213,6 +213,7 @@ class ImportBatch(Base):
     statement_id: Mapped[str | None] = mapped_column(String(100))
     from_date: Mapped[dt.date | None] = mapped_column(Date)
     to_date: Mapped[dt.date | None] = mapped_column(Date)
+    # in the account's natural sign, like its balance (a card's: what is owed)
     opening_balance: Mapped[Decimal | None] = mapped_column(Money)
     closing_balance: Mapped[Decimal | None] = mapped_column(Money)
     entries_total: Mapped[int] = mapped_column(Integer, default=0)

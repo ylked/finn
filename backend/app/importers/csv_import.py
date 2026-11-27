@@ -41,6 +41,9 @@ class CsvMapping(BaseModel):
     orig_amount_column: str | None = None
     orig_currency_column: str | None = None
     reference_column: str | None = None
+    # the account's balance after each row: gives the statement's opening and closing balances (so the
+    # books can be checked against them) and shows rows missing from the file or not imported
+    balance_column: str | None = None
 
 
 class CsvError(ValueError):
@@ -202,6 +205,9 @@ class CsvReport:
     rows: int = 0
     zero: int = 0  # dated rows of amount 0
     ignored: int = 0  # rows with neither date nor amount (totals, notes)
+    # from the balance column, seen from the holder (+ money in): before the first row, after the last
+    opening_balance: Decimal | None = None
+    closing_balance: Decimal | None = None
 
 
 def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[ParsedEntry], list[str]]:
@@ -209,7 +215,9 @@ def parse(content: bytes, m: CsvMapping, default_currency: str) -> tuple[list[Pa
     return r.entries, r.errors
 
 
-def parse_report(content: bytes, m: CsvMapping, default_currency: str) -> CsvReport:
+def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: bool = False) -> CsvReport:
+    """``debt``: the account is a liability (a card): when the balances fit both ways, they are
+    read as the bank shows a debt, a positive amount owed."""
     text = decode(content, m.encoding)
     header, rows = _rows(text, m)
     if not m.date_column:
@@ -223,6 +231,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str) -> CsvRep
         sign_in = _column_sign(header, rows, m.credit_column, m.decimal_separator)
     fallback = _fallback_date_column(rows, m, header)
     report = CsvReport(entries, errors, rows=len(rows))
+    chain: list[tuple[int, dt.date, Decimal, Decimal | None]] = []  # (line, date, amount, balance) of dated rows
     for n, row in enumerate(rows, start=1 + m.skip_rows + (1 if m.has_header else 0)):
         try:
             date = _parse_date(_col(header, row, m.date_column), m.date_format)
@@ -248,6 +257,8 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str) -> CsvRep
                     continue
             if m.invert_sign:
                 amount = -amount
+            if m.balance_column:
+                chain.append((n, date, amount, parse_amount(_col(header, row, m.balance_column), m.decimal_separator)))
             if amount == 0:
                 report.zero += 1
                 continue
@@ -281,4 +292,39 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str) -> CsvRep
             )
         except CsvError as e:
             errors.append(f"Line {n}: {e}")
+    if m.balance_column:
+        _balances(report, chain, debt)
     return report
+
+
+def _balances(report: CsvReport, chain: list[tuple[int, dt.date, Decimal, Decimal | None]], debt: bool) -> None:
+    """Opening and closing balances from the balance column, and every place where a balance does not
+    follow from the previous one plus the rows between (a row missing from the file, or not imported).
+
+    Files list rows oldest or newest first, and show the balance as the holder sees it or as the bank
+    does (a card's debt as a positive number): the reading where the balances follow best is used."""
+    if not any(b is not None for *_, b in chain):
+        report.errors.append("No balance in the balance column / aucun solde dans la colonne du solde")
+        return
+    # the order the dates suggest first: it wins a tie
+    orders = [chain[::-1], chain] if chain[0][1] > chain[-1][1] else [chain, chain[::-1]]
+
+    def breaks(rows, s):
+        out, prev, moved = [], None, Decimal(0)
+        for n, _, amount, bal in rows:
+            moved += amount
+            if bal is None:
+                continue
+            if prev is not None and s * bal != prev + moved:
+                out.append((n, s * bal - prev - moved))
+            prev, moved = s * bal, Decimal(0)
+        return out
+
+    rows, s, found = min(((o, s, breaks(o, s)) for o in orders for s in ((-1, 1) if debt else (1, -1))), key=lambda x: len(x[2]))
+    for n, missing in found:
+        report.errors.append(f"Line {n}: the balance does not follow, {missing} missing before this row / "
+                             f"le solde ne suit pas, il manque {missing} avant cette ligne")
+    i = next(k for k, r in enumerate(rows) if r[3] is not None)
+    j = max(k for k, r in enumerate(rows) if r[3] is not None)
+    report.opening_balance = (s * rows[i][3] - sum((r[2] for r in rows[: i + 1]), Decimal(0))).quantize(Decimal("0.01"))
+    report.closing_balance = (s * rows[j][3] + sum((r[2] for r in rows[j + 1 :]), Decimal(0))).quantize(Decimal("0.01"))

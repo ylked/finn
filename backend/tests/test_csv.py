@@ -178,3 +178,58 @@ def test_every_row_of_a_file_is_accounted_for(client, accounts):
                     data={"account_id": accounts["1020"]["id"], "mapping": json.dumps(m)}).json()["results"][0]
     assert r["rows"] == 6 and r["new"] == 2 and r["zero"] == 1 and r["ignored"] == 1 and len(r["errors"]) == 2, r
     assert r["rows"] == r["new"] + r["duplicates"] + r["zero"] + r["ignored"] + len(r["errors"])
+
+
+BAL_MAP = {"delimiter": ";", "date_column": "Date", "date_format": "%d.%m.%Y", "description_columns": ["Text"],
+           "amount_mode": "single", "amount_column": "Amount", "balance_column": "Balance"}
+
+
+def _report(data: bytes, **kw):
+    from app.importers.csv_import import parse_report
+
+    return parse_report(data, CsvMapping(**{**BAL_MAP, **kw}), "CHF")
+
+
+def test_balance_column_gives_opening_and_closing_oldest_or_newest_first():
+    rows = [b"02.01.2026;Coffee;-4.50;95.50", b"03.01.2026;Salary;100.00;195.50", b"05.01.2026;Book;-20.00;175.50"]
+    for body in (rows, rows[::-1]):
+        r = _report(b"Date;Text;Amount;Balance\n" + b"\n".join(body) + b"\n")
+        assert not r.errors and r.opening_balance == Decimal("100.00") and r.closing_balance == Decimal("175.50")
+
+
+def test_card_balance_written_as_debt():
+    # purchases as positive debits, the balance as what is owed: seen from the holder, -owed
+    data = b"Date;Text;Amount;Balance\n01.02.2026;Shop;30.00;130.00\n02.02.2026;Payment;-100.00;30.00\n"
+    r = _report(data, invert_sign=True)
+    assert not r.errors and r.opening_balance == Decimal("-100.00") and r.closing_balance == Decimal("-30.00")
+
+
+def test_balance_column_reveals_a_missing_row():
+    data = (b"Date;Text;Amount;Balance\n02.01.2026;Coffee;-4.50;95.50\n"
+            b"04.01.2026;Book;-20.00;55.50\n")  # 20.00 out on the 3rd is not in the file
+    r = _report(data)
+    assert len(r.errors) == 1 and "-20.00" in r.errors[0] and "Line 3" in r.errors[0]
+    assert r.opening_balance == Decimal("100.00") and r.closing_balance == Decimal("55.50")
+
+
+def test_csv_balances_are_checked_against_the_books(client, accounts):
+    import json
+
+    card = accounts["2051"]["id"]
+    data = b"Date;Text;Amount;Balance\n01.02.2026;Shop;30.00;30.00\n02.02.2026;Cafe;5.00;35.00\n"
+    r = client.post("/api/imports", files={"files": ("c.csv", data)},
+                    data={"account_id": card, "mapping": json.dumps({**BAL_MAP, "invert_sign": True})}).json()["results"][0]
+    assert r["status"] == "ok" and not r["errors"]
+    b = client.get("/api/imports").json()[0]
+    assert Decimal(b["opening_balance"]) == 0 and Decimal(b["closing_balance"]) == Decimal("35.00")  # owed
+    a = next(x for x in client.get("/api/reports/checks").json()["accounts"] if x["account_id"] == card)
+    assert a["balance"] and Decimal(a["balance"]["difference"]) == 0 and a["balance"]["lines_complete"]
+
+    # the same file read again with the balance column once it was configured: balances filled
+    other = b"Date;Text;Amount;Balance\n03.02.2026;Shop;10.00;45.00\n"
+    client.post("/api/imports", files={"files": ("d.csv", other)},
+                data={"account_id": card, "mapping": json.dumps({**BAL_MAP, "invert_sign": True, "balance_column": None})})
+    r = client.post("/api/imports", files={"files": ("d.csv", other)},
+                    data={"account_id": card, "mapping": json.dumps({**BAL_MAP, "invert_sign": True})}).json()["results"][0]
+    assert r["status"] == "ok" and r["new"] == 0
+    assert Decimal(client.get("/api/imports").json()[0]["closing_balance"]) == Decimal("45.00")

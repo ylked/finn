@@ -16,7 +16,7 @@ from ..importers import camt053, csv_import
 from ..books import statement
 from ..books.errors import NotFound
 from ..books.statement import DuplicateFile, import_statement, kept_file, keep_file, sha256
-from ..checks import reconciliation
+from ..checks import in_transit, reconciliation, transit_total
 from ..models import Account, CsvProfile, ImportBatch, JournalLine, Transaction
 from ..schemas import BatchOut, CsvProfileIn, CsvProfileOut
 from ..worker import worker
@@ -177,11 +177,12 @@ async def upload(
             for name, content in csv_items:
                 errors: list[str] = []
                 try:
-                    rep = csv_import.parse_report(content, m, target.currency)
+                    rep = csv_import.parse_report(content, m, target.currency, debt=target.type == "liability")
                     errors = rep.errors
                     with db.begin_nested():
                         r = import_statement(db, c.ledger, target, kind="csv", filename=name,
-                                             file_hash=sha256(content), rows=rep.entries, user_id=c.user.id)
+                                             file_hash=sha256(content), rows=rep.entries, user_id=c.user.id,
+                                             balances=(rep.opening_balance, rep.closing_balance))
                     db.commit()
                     r.errors = errors
                     results.append({"filename": name, "status": "ok", "account_id": target.id, **r.__dict__,
@@ -233,10 +234,12 @@ async def csv_preview(
         prev = csv_import.preview(content, m)
     except csv_import.CsvError as e:
         raise HTTPException(422, str(e)) from e
-    parsed, errors = [], []
+    parsed, errors, balances = [], [], {}
     if m.date_column and (m.amount_column or (m.debit_column or m.credit_column)):
         try:
-            entries, errors = csv_import.parse(content, m, c.ledger.base_currency)
+            rep = csv_import.parse_report(content, m, c.ledger.base_currency)
+            entries, errors = rep.entries, rep.errors
+            balances = {"opening_balance": rep.opening_balance, "closing_balance": rep.closing_balance}
             parsed = [
                 {"date": e.booking_date, "amount": e.amount, "description": e.description,
                  "counterparty": e.counterparty, "orig": f"{e.orig_amount} {e.orig_currency}" if e.orig_amount else None}
@@ -244,7 +247,7 @@ async def csv_preview(
             ]
         except csv_import.CsvError as e:
             errors = [str(e)]
-    return {**prev, "parsed": parsed, "errors": errors[:20]}
+    return {**prev, "parsed": parsed, "errors": errors[:20], **balances}
 
 
 @router.get("/imports", response_model=list[BatchOut])
@@ -277,13 +280,14 @@ def account_reconciliation(account_id: int, c: Ctx = Depends(ctx), db: Session =
     if last is None:
         return {"has_statement": False}
     rec = reconciliation(db, acc, last.to_date)
+    transit = in_transit(db, c.ledger, acc)
     # entries on this account that no statement line backs: the usual cause of a difference
     # (a transfer whose other half was booked elsewhere, an entry typed by hand or from a receipt)
     q = (
         select(JournalLine, Transaction)
         .join(Transaction)
         .where(JournalLine.account_id == acc.id, JournalLine.bank_entry_id.is_(None),
-               Transaction.source != "opening", Transaction.date <= last.to_date)
+               Transaction.source != "opening", Transaction.off_statement.is_(False), Transaction.date <= last.to_date)
     )
     if acc.opening_date:
         q = q.where(Transaction.date >= acc.opening_date)
@@ -291,14 +295,16 @@ def account_reconciliation(account_id: int, c: Ctx = Depends(ctx), db: Session =
     unbacked = [
         {"transaction_id": tx.id, "date": tx.date, "description": tx.description,
          "amount": sign * ln.amount, "state": tx.state}
-        for ln, tx in db.execute(q.order_by(Transaction.date.desc()).limit(50))
+        for ln, tx in db.execute(q.order_by(Transaction.date.desc()).limit(50)) if ln.id not in transit
     ]
+    moving = transit_total(acc, transit, last.to_date)
     return {
         "has_statement": True,
         "statement_date": last.to_date,
         "closing_balance": last.closing_balance,
         **rec,
-        "difference": rec["ledger_balance"] - last.closing_balance,
+        "in_transit": moving,
+        "difference": rec["ledger_balance"] - moving - last.closing_balance,
         "unbacked": unbacked,
     }
 

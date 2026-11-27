@@ -86,7 +86,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
   const [opening, setOpening] = useState({ amount: account?.opening_balance ?? '', date: account?.opening_date ?? '' })
   const rec = useQuery({
     queryKey: ['reconciliation', account?.id],
-    queryFn: () => api.get<{ has_statement: boolean; statement_date?: string; closing_balance?: string; ledger_balance?: string; difference?: string; unbooked_entries?: number; unbacked?: { transaction_id: number; date: string; description: string | null; amount: string; state: string }[] }>(`/api/accounts/${account!.id}/reconciliation`),
+    queryFn: () => api.get<{ has_statement: boolean; statement_date?: string; closing_balance?: string; ledger_balance?: string; difference?: string; in_transit?: string; unbooked_entries?: number; unbacked?: { transaction_id: number; date: string; description: string | null; amount: string; state: string }[] }>(`/api/accounts/${account!.id}/reconciliation`),
     enabled: !!account && ['bank', 'credit_card'].includes(account.kind),
   })
   const err = (e: unknown) => toast(String((e as Error).message), 'error')
@@ -117,6 +117,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
             <div className="font-medium">{t('ledger_vs_statement', { d: fmtDate(rec.data.statement_date, locale) })}</div>
             <div className="flex justify-between"><span>{t('statement_balance')}</span><Money value={rec.data.closing_balance} /></div>
             <div className="flex justify-between"><span>{t('balance')}</span><Money value={rec.data.ledger_balance} /></div>
+            {num(rec.data.in_transit) !== 0 && <div className="flex justify-between text-slate-500"><span>{t('rec_in_transit')}</span><Money value={rec.data.in_transit} /></div>}
             <div className="flex justify-between font-medium"><span>{t('difference')}</span><Money value={rec.data.difference} /></div>
             {num(rec.data.difference) !== 0 && !!rec.data.unbacked?.length && (
               <div className="mt-2 space-y-1 border-t border-amber-200 pt-2 dark:border-amber-900">

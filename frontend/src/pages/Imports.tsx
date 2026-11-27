@@ -249,6 +249,7 @@ function CsvMapper({ file, mapping, setMapping, profileId, setProfileId }: { fil
         {col('orig_amount_column', t('orig_amount_column'))}
         {col('orig_currency_column', t('orig_currency_column'))}
         {col('reference_column', t('reference_column'))}
+        {col('balance_column', t('balance_column'))}
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" className="accent-brand-700" checked={mapping.invert_sign} onChange={(e) => set({ invert_sign: e.target.checked })} /> {t('invert_sign')}

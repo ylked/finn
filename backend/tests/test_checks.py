@@ -39,7 +39,11 @@ def test_books_check_flags_and_fixes_entries_missing_from_the_statement(client, 
     assert _acc(client.get("/api/reports/checks").json(), bank)["unbacked_count"] == base
 
     # a movement that will never be on the statement can be confirmed as such
-    cash = client.post("/api/transactions", json={"date": t["date"], "description": "fee kept off statement", "lines": [
+    # (dated well before the statement's end, inside the period: a recent one would just be in transit)
+    import datetime as dt
+
+    day = dt.date.fromisoformat(a["first_date"]) + dt.timedelta(days=1)
+    cash = client.post("/api/transactions", json={"date": str(day), "description": "fee kept off statement", "lines": [
         {"account_id": bank, "amount": "-3.00"}, {"account_id": other, "amount": "3.00"}]}).json()
     assert _acc(client.get("/api/reports/checks").json(), bank)["unbacked_count"] == base + 1
     r = client.put(f"/api/transactions/{cash['id']}/off-statement", json={"value": True}).json()
@@ -62,3 +66,32 @@ def test_gaps_between_statements():
     # balances that follow across a long pause: no gap
     b[2].opening_balance = Decimal(50)
     assert _gaps(b) == []
+
+
+def test_entries_just_before_the_statement_end_are_in_transit(client, accounts):
+    """A card payment reaches the bank days after the purchase: an entry dated within the matching
+    window before the last statement's end waits for the next one; older ones are problems."""
+    import datetime as dt
+
+    bank = _bank(client, accounts)
+    a = _acc(client.get("/api/reports/checks").json(), bank)
+    last = dt.date.fromisoformat(a["last_date"])
+    before = Decimal(str(a["balance"]["difference"])) if a["balance"] else None
+    other = accounts["4100"]["id"]
+
+    def entry(day, amt):
+        return client.post("/api/transactions", json={"date": str(day), "description": "receipt", "lines": [
+            {"account_id": bank, "amount": amt}, {"account_id": other, "amount": str(-Decimal(amt))}]}).json()
+
+    recent = entry(last - dt.timedelta(days=1), "-12.34")
+    a = _acc(client.get("/api/reports/checks").json(), bank)
+    assert a["unbacked_count"] == 0 and any(i["transaction_id"] == recent["id"] for i in a["waiting"])
+    if a["balance"]:
+        assert Decimal(str(a["balance"]["difference"])) == before and Decimal(str(a["balance"]["in_transit"])) == Decimal("-12.34")
+    month = a["last_date"][:7]
+    m = client.get(f"/api/reconcile/{bank}", params={"month": month}).json()
+    assert next(b for b in m["books"] if b["id"] == recent["id"])["in_transit"]
+
+    old = entry(dt.date.fromisoformat(a["first_date"]) + dt.timedelta(days=1), "-5.00")
+    a = _acc(client.get("/api/reports/checks").json(), bank)
+    assert [i["transaction_id"] for i in a["unbacked"]] == [old["id"]]

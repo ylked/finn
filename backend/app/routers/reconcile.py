@@ -20,7 +20,7 @@ from ..accounting import get_setting
 from ..auth import Ctx, ctx, writer
 from ..books import statement
 from ..books.statement import kept_file, standalone as _standalone
-from ..checks import _gaps, reconciliation
+from ..checks import _gaps, in_transit, reconciliation, transit_total
 from ..db import get_db
 from ..history import can_undo, undo
 from ..models import Account, BankEntry, ImportBatch, JournalLine, Transaction, TransactionEvent
@@ -103,8 +103,9 @@ def statements(account_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get
         .outerjoin(JournalLine, JournalLine.bank_entry_id == BankEntry.id)
         .where(BankEntry.account_id == acc.id)
     ).all()
+    transit = in_transit(db, c.ledger, acc)
     unbacked = db.execute(
-        select(Transaction.date, JournalLine.amount)
+        select(Transaction.date, JournalLine.id)
         .join(Transaction)
         .where(JournalLine.account_id == acc.id, JournalLine.bank_entry_id.is_(None),
                Transaction.source != "opening", Transaction.off_statement.is_(False))
@@ -120,7 +121,8 @@ def statements(account_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get
         rec = reconciliation(db, acc, stop)
         prev = reconciliation(db, acc, start - dt.timedelta(days=1))
         covered = _month_covered(batches, has_balance, gaps, max(start, first), stop)
-        diff = rec["ledger_balance"] - rec["statement_balance"]
+        moving = transit_total(acc, transit, stop)
+        diff = rec["ledger_balance"] - moving - rec["statement_balance"]
         months.append({
             "month": f"{cur:%Y-%m}", "start": start, "end": end,
             "covered_until": covered, "complete": covered is not None and covered >= stop,
@@ -128,7 +130,8 @@ def statements(account_id: int, c: Ctx = Depends(ctx), db: Session = Depends(get
             "money_in": sign * sum((e.amount for e in in_month if e.amount > 0), ZERO),
             "money_out": sign * sum((e.amount for e in in_month if e.amount < 0), ZERO),
             "unbooked": sum(1 for e in in_month if e.id is None),
-            "unbacked": sum(1 for d, _ in unbacked if max(start, first) <= d <= stop),
+            "unbacked": sum(1 for d, i in unbacked if max(start, first) <= d <= stop and i not in transit),
+            "in_transit": moving,
             "opening": prev["statement_balance"] if has_balance else None,
             "closing": rec["statement_balance"] if has_balance else None,
             "books": rec["ledger_balance"],
@@ -240,7 +243,8 @@ def reconcile(account_id: int, start: dt.date | None = None, end: dt.date | None
                Transaction.source != "opening", Transaction.date.between(start, end))
         .order_by(Transaction.date, Transaction.id)
     ).all()
-    books = [{"line_id": ln.id, "amount": sign * ln.amount, **_tx_brief(tx, acc.id),
+    transit = in_transit(db, c.ledger, acc)
+    books = [{"line_id": ln.id, "amount": sign * ln.amount, **_tx_brief(tx, acc.id), "in_transit": ln.id in transit,
               "candidates": [] if tx.off_statement else _candidates_for_line(db, acc, ln, tol)}
              for ln, tx in book_rows]
 
@@ -248,6 +252,7 @@ def reconcile(account_id: int, start: dt.date | None = None, end: dt.date | None
     stop = min(end, last) if last else None
     open_ = reconciliation(db, acc, start - dt.timedelta(days=1))
     close = reconciliation(db, acc, stop) if stop else None
+    moving = transit_total(acc, transit, stop) if stop else ZERO
     return {
         "account": {"id": acc.id, "code": acc.code, "name": acc.name, "kind": acc.kind, "type": acc.type,
                     "reconciled_until": acc.reconciled_until},
@@ -256,11 +261,13 @@ def reconcile(account_id: int, start: dt.date | None = None, end: dt.date | None
         "opening": {"statement": open_["statement_balance"] if has_balance else None, "books": open_["ledger_balance"]},
         "closing": {"statement": close["statement_balance"] if close and has_balance else None,
                     "books": close["ledger_balance"] if close else None,
-                    "difference": (close["ledger_balance"] - close["statement_balance"]) if close and has_balance else None},
+                    "in_transit": moving,
+                    # books minus the entries in transit vs the statement
+                    "difference": (close["ledger_balance"] - moving - close["statement_balance"]) if close and has_balance else None},
         "statement": statement,
         "books": books,
         "todo": sum(1 for s in statement if s["transaction"] is None)
-                + sum(1 for b in books if not b["off_statement"] and (not stop or b["date"] <= stop)),
+                + sum(1 for b in books if not b["off_statement"] and not b["in_transit"]),
     }
 
 
@@ -311,6 +318,7 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
     batches = _batches(db, acc)
     has_balance = any(b.closing_balance is not None for b in batches)
     last = max((b.to_date for b in batches if b.to_date), default=None)
+    transit = in_transit(db, c.ledger, acc)
 
     bal = opening
     out = []
@@ -320,7 +328,7 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
                     "description": tx.description, "counterparty": tx.counterparty, "source": tx.source,
                     "state": tx.state, "accounts": [f"{x.account.code} {x.account.name}" for x in tx.lines if x.account_id != acc.id],
                     "amount": sign * ln.amount, "balance": bal, "on_statement": ln.bank_entry_id is not None,
-                    "off_statement": tx.off_statement})
+                    "off_statement": tx.off_statement, "in_transit": ln.id in transit})
 
     days = []
     if has_balance:
@@ -341,10 +349,15 @@ def register(account_id: int, start: dt.date, end: dt.date, c: Ctx = Depends(ctx
                 s_bal += acc.opening_balance  # reconciliation() counts it from its date on
             b_bal += books[d]
             if stmt[d] or books[d]:
-                days.append({"date": d, "statement": s_bal, "books": b_bal, "difference": b_bal - s_bal})
+                # entries in transit are not a difference: the bank has not shown them yet
+                moving = transit_total(acc, transit, d)
+                days.append({"date": d, "statement": s_bal, "books": b_bal, "in_transit": moving,
+                             "difference": b_bal - moving - s_bal})
             d += dt.timedelta(days=1)
     # where a difference appears (or changes): a difference carried from before the period is reported apart
-    opening_diff = (opening - reconciliation(db, acc, start - dt.timedelta(days=1))["statement_balance"]) if has_balance else ZERO
+    eve = start - dt.timedelta(days=1)
+    opening_diff = (opening - transit_total(acc, transit, eve) - reconciliation(db, acc, eve)["statement_balance"]
+                    if has_balance else ZERO)
     prev, first_diff = opening_diff, None
     for x in days:
         if x["difference"] != prev:
