@@ -37,9 +37,12 @@ def _out(db: Session, inv: Invoice, rem: Decimal | None = None, detail: bool = F
     rem = svc.remaining(db, inv) if rem is None else rem
     today = dt.date.today()
     reading = any(d.status == "pending" for d in inv.documents)
+    party = inv.party_account
     out = {
         "id": inv.id,
         "status": inv.status,
+        "direction": inv.direction,
+        "party": {"id": party.id, "code": party.code, "name": party.name} if party else None,
         "reading": reading,
         "issuer": inv.issuer,
         "merchant": brief(inv.merchant),
@@ -86,12 +89,15 @@ def _load_tx(db: Session, tx_id: int):
 
 
 @router.get("")
-def list_invoices(status: str | None = None, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
-    invs = list(db.scalars(
-        select(Invoice)
-        .options(selectinload(Invoice.documents), selectinload(Invoice.merchant), selectinload(Invoice.account))
-        .where(Invoice.ledger_id == c.ledger.id)
-    ))
+def list_invoices(status: str | None = None, direction: str | None = None, c: Ctx = Depends(ctx),
+                  db: Session = Depends(get_db)):
+    stmt = (select(Invoice)
+            .options(selectinload(Invoice.documents), selectinload(Invoice.merchant), selectinload(Invoice.account),
+                     selectinload(Invoice.party_account))
+            .where(Invoice.ledger_id == c.ledger.id))
+    if direction in ("in", "out"):
+        stmt = stmt.where(Invoice.direction == direction)
+    invs = list(db.scalars(stmt))
     rems = svc.remaining_many(db, invs)
     changed = False
     for inv in invs:
@@ -124,7 +130,9 @@ def summary(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
 
 
 def invoice_summary(db: Session, ledger_id: int) -> dict:
-    invs = list(db.scalars(select(Invoice).where(Invoice.ledger_id == ledger_id, Invoice.status.in_(["open", "draft"]))))
+    """Bills to pay (invoices sent: see the open items)."""
+    invs = list(db.scalars(select(Invoice).where(Invoice.ledger_id == ledger_id, Invoice.status.in_(["open", "draft"]),
+                                                 Invoice.direction == "in")))
     rems = svc.remaining_many(db, [i for i in invs if i.status == "open"])
     today = dt.date.today()
     open_ = [i for i in invs if i.status == "open"]
@@ -141,6 +149,35 @@ def invoice_summary(db: Session, ledger_id: int) -> dict:
                       "remaining": rems.get(i.id, Decimal(0)), "overdue": bool(i.due_date and i.due_date < today),
                       "merchant": brief(i.merchant)} for i in upcoming],
     }
+
+
+@router.get("/{iid}/qr")
+def qr_bill(iid: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """The payment part (QR-bill) of an invoice sent."""
+    inv = _get(db, c, iid)
+    try:
+        return svc.qr_bill(db, c.ledger, inv)
+    except AccountingError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.get("/{iid}/pdf")
+def invoice_pdf(iid: int, lang: str | None = None, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """The invoice sent, with its payment part, as PDF."""
+    from fastapi import Response
+
+    from ..books import qrbill
+    from ..reports.render import invoice_pdf as render
+
+    inv = _get(db, c, iid)
+    try:
+        bill = svc.qr_bill(db, c.ledger, inv)
+        _, cred = qrbill.creditor(c.ledger)
+    except (AccountingError, qrbill.QrBillError) as e:
+        raise HTTPException(422, str(e)) from e
+    content = render(inv=inv, bill=bill, creditor=cred.__dict__, lang=lang or c.ledger.locale or "fr")
+    name = f"facture_{inv.number}.pdf"
+    return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/{iid}")
@@ -163,12 +200,28 @@ class InvoiceIn(BaseModel):
     website: str | None = None
     # an existing entry (expense / bills payable) that records this invoice
     transaction_id: int | None = None
+    # an invoice sent to a client (out): numbered, with a QR-bill; the client's account
+    direction: str = Field("in", pattern="^(in|out)$")
+    party_account_id: int | None = None
+
+SYSTEM_FIELDS = {"number", "reference", "iban", "direction"}  # set by the ledger on invoices sent
 
 
 def _apply(db: Session, c: Ctx, inv: Invoice, body: InvoiceIn) -> None:
     data = body.model_dump(exclude_unset=True)
     domain = data.pop("website", None)
     adopt_id = data.pop("transaction_id", None)
+    data.pop("direction", None)
+    if inv.direction == "out":
+        for k in SYSTEM_FIELDS | {"issuer"}:
+            data.pop(k, None)
+        if "party_account_id" in data:
+            if data["party_account_id"] is None:
+                raise HTTPException(422, "An invoice sent needs a client")
+            if data["party_account_id"] != inv.party_account_id and svc.payment_lines(db, inv):
+                raise HTTPException(422, "Payments are already on this client's account: unlink them first")
+    else:
+        data.pop("party_account_id", None)
     if "account_id" in data and data["account_id"] is not None:
         a = db.get(Account, data["account_id"])
         if a is None or a.ledger_id != c.ledger.id or a.is_group:
@@ -204,7 +257,20 @@ def _apply(db: Session, c: Ctx, inv: Invoice, body: InvoiceIn) -> None:
 
 @router.post("")
 def create(body: InvoiceIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
-    """Enter an invoice by hand. It is booked as soon as the amount is known."""
+    """Enter an invoice by hand. It is booked as soon as the amount is known. ``direction=out``: an
+    invoice to a client, numbered and with its QR-bill."""
+    if body.direction == "out":
+        if body.party_account_id is None:
+            raise HTTPException(422, "Choose the client")
+        try:
+            inv = svc.issue(db, c.ledger, party_account_id=body.party_account_id, amount=body.amount,
+                            description=body.description, account_id=body.account_id, issue_date=body.issue_date,
+                            due_date=body.due_date, user_id=c.user.id)
+            svc.after_booking(db, c.ledger, inv)
+        except AccountingError as e:
+            raise HTTPException(422, str(e)) from e
+        db.commit()
+        return _out(db, inv, detail=True)
     inv = Invoice(ledger_id=c.ledger.id, currency=c.ledger.base_currency, created_by=c.user.id)
     db.add(inv)
     db.flush()

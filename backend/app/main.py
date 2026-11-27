@@ -13,7 +13,20 @@ from .books.errors import Conflict, NotFound
 from .config import get_settings
 from .db import engine
 from .mcp_server import MCPHost
-from .routers import accounts, imports, inbox, insights, invoices, merchants, receipts, reconcile, reports, tokens, transactions
+from .routers import (
+    accounts,
+    imports,
+    inbox,
+    insights,
+    invoices,
+    merchants,
+    openitems,
+    receipts,
+    reconcile,
+    reports,
+    tokens,
+    transactions,
+)
 from .worker import worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -74,7 +87,8 @@ api.add_middleware(
 )
 
 for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
-          reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router):
+          reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router,
+          openitems.router):
     api.include_router(r)
 
 

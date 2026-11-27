@@ -107,6 +107,7 @@ class InvoiceBrief(BaseModel):
     amount: Decimal | None
     # booking: this transaction records the invoice; payment: it pays it
     role: str
+    direction: str = "in"  # in: a bill to pay; out: an invoice sent (issuer: the client)
 
 
 class ReceiptBrief(ORM):

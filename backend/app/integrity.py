@@ -249,6 +249,20 @@ def invoice_links(db: Session, ledger_id: int) -> list[dict]:
     ]
 
 
+@check
+def invoice_sent_lines(db: Session, ledger_id: int) -> list[dict]:
+    """An invoice sent is booked and settled on its client's account only."""
+    return [
+        {"check": "invoice_sent_line", "severity": "error", "invoice_id": r["id"], "transaction_id": r["tid"],
+         "message": f"Facture n° {r['number']} : écriture #{r['tid']} sur {r['code']} au lieu du compte du client "
+                    "/ invoice sent booked outside the client's account"}
+        for r in _rows(db, """
+            SELECT i.id, i.number, jl.transaction_id tid, a.code
+            FROM invoices i JOIN journal_lines jl ON jl.invoice_id = i.id JOIN accounts a ON a.id = jl.account_id
+            WHERE i.ledger_id = :l AND i.direction = 'out' AND jl.account_id <> i.party_account_id""", l=ledger_id)
+    ]
+
+
 def run(db: Session, ledger_id: int) -> list[dict]:
     issues: list[dict] = []
     for fn in CHECKS:

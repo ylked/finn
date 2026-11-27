@@ -74,3 +74,31 @@ def csv_bytes(header: list[str], rows: list[list]) -> bytes:
     for r in rows:
         w.writerow(["" if v is None else (f"{v:.2f}" if isinstance(v, Decimal) else v) for v in r])
     return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+INVOICE_LABELS = {
+    "fr": {"invoice": "Facture", "date": "Date", "due": "Échéance", "reference": "Référence",
+           "description": "Désignation", "amount": "Montant", "paid": "Déjà payé", "to_pay": "À payer",
+           "receipt": "Récépissé", "payment_part": "Section paiement", "account": "Compte / Payable à",
+           "additional": "Informations supplémentaires", "payable_by": "Payable par (nom/adresse)",
+           "currency": "Monnaie", "acceptance": "Point de dépôt"},
+    "en": {"invoice": "Invoice", "date": "Date", "due": "Due", "reference": "Reference",
+           "description": "Description", "amount": "Amount", "paid": "Already paid", "to_pay": "To pay",
+           "receipt": "Receipt", "payment_part": "Payment part", "account": "Account / Payable to",
+           "additional": "Additional information", "payable_by": "Payable by (name/address)",
+           "currency": "Currency", "acceptance": "Acceptance point"},
+}
+
+
+def invoice_pdf(*, inv, bill: dict, creditor: dict, lang: str) -> bytes:
+    """An invoice sent, with its Swiss QR-bill payment part at the bottom of the page."""
+    from weasyprint import HTML
+
+    t = INVOICE_LABELS.get(lang, INVOICE_LABELS["fr"])
+    paid = (inv.amount - bill["amount"]) if inv.amount and bill["amount"] is not None and bill["amount"] < inv.amount \
+        else (inv.amount if inv.amount and bill["amount"] is None else None)
+    svg = bill["svg"].replace('width="46mm" height="46mm"', 'width="46mm" height="46mm" style="display:block"')
+    html = _env.get_template("invoice.html").render(
+        t=t, inv=inv, b=bill, c=creditor, svg=svg, debtor=bill["debtor"], paid=paid, money=money,
+        date=lambda x: fmt_date(x, "fr"), lang=lang)
+    return HTML(string=html).write_pdf()

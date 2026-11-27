@@ -17,6 +17,7 @@ import { Accounts } from './pages/Accounts'
 import { Reports } from './pages/Reports'
 import { Insights } from './pages/Insights'
 import { Invoices } from './pages/Invoices'
+import { OpenItemsPage } from './pages/OpenItems'
 import { MerchantPage, Merchants } from './pages/MerchantPage'
 import { SettingsPage } from './pages/Settings'
 
@@ -58,6 +59,7 @@ export function App() {
           <Route path="history" element={<HistoryPage />} />
           <Route path="receipts" element={<Receipts />} />
           <Route path="invoices" element={<Invoices />} />
+          <Route path="open-items" element={<OpenItemsPage />} />
           <Route path="accounts" element={<Accounts />} />
           <Route path="reports" element={<Reports />} />
           <Route path="insights" element={<Insights />} />

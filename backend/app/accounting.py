@@ -40,6 +40,7 @@ class LineIn:
     orig_currency: str | None = None
     bank_entry_id: int | None = None
     invoice_id: int | None = None
+    match_id: int | None = None
 
 
 def validate_lines(db: Session, ledger_id: int, lines: list[LineIn]) -> None:
@@ -66,16 +67,20 @@ def validate_lines(db: Session, ledger_id: int, lines: list[LineIn]) -> None:
             raise AccountingError(f"Account {acc.code} is inactive")
 
 
-def set_lines(db: Session, tx: Transaction, lines: list[LineIn]) -> None:
+def set_lines(db: Session, tx: Transaction, lines: list[LineIn], *, carry_links: bool = True) -> None:
     """Replace the lines of a transaction, preserving bank reconciliation links when given.
 
-    Invoice links follow their account: a line left on the same account keeps its invoice (editing the
-    memo or the date of an invoice payment must not unlink it)."""
+    Invoice links and matches follow their account: a line left on the same account keeps its invoice
+    or its match (editing the memo or the date of a payment must not unlink it). ``carry_links=False``:
+    the lines are exactly as given (undo puts back a snapshot)."""
     validate_lines(db, tx.ledger_id, lines)
-    kept = {ln.account_id: ln.invoice_id for ln in tx.lines if ln.invoice_id}
+    kept = {ln.account_id: ln.invoice_id for ln in tx.lines if ln.invoice_id and carry_links}
+    matched = {ln.account_id: ln.match_id for ln in tx.lines if ln.match_id and carry_links}
     for ln in lines:
         if ln.invoice_id is None and ln.account_id in kept:
             ln.invoice_id = kept.pop(ln.account_id)
+        if ln.match_id is None and ln.invoice_id is None and ln.account_id in matched:
+            ln.match_id = matched.pop(ln.account_id)
     tx.lines.clear()
     db.flush()
     for i, ln in enumerate(lines):
@@ -90,6 +95,7 @@ def set_lines(db: Session, tx: Transaction, lines: list[LineIn]) -> None:
                 orig_currency=ln.orig_currency,
                 bank_entry_id=ln.bank_entry_id,
                 invoice_id=ln.invoice_id,
+                match_id=None if ln.invoice_id else ln.match_id,
             )
         )
     db.flush()
