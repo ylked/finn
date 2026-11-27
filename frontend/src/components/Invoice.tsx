@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Banknote, CheckCircle2, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink } from 'lucide-react'
+import { AlertTriangle, Banknote, CheckCircle2, Download, ExternalLink, FileText, Link2, RefreshCw, Trash2, Unlink, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, qs } from '../lib/api'
 import { fmtDate, money, num, today } from '../lib/format'
 import { useAccounts, useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
-import type { DocKind, Invoice, Transaction } from '../lib/types'
+import type { Account, DocKind, Invoice, QrBill, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
 import { DocList, isImage } from './Docs'
 import { MerchantLogo } from './Merchant'
@@ -23,14 +23,14 @@ export function useRefreshInvoices() {
   }
 }
 
-export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue' | 'reading' | 'days_left'> }) {
+export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue' | 'reading' | 'days_left'> & { direction?: 'in' | 'out' } }) {
   const { t } = useI18n()
   if (inv.reading) return <Badge color="violet"><Spinner className="h-3 w-3 text-violet-500" /> {t('status_pending')}</Badge>
   if (inv.status === 'draft') return <Badge color="gray">{t('inv_draft')}</Badge>
   if (inv.status === 'paid') return <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('inv_paid')}</Badge>
   if (inv.overdue) return <Badge color="red"><AlertTriangle className="h-3 w-3" /> {t('inv_overdue')}</Badge>
   if (inv.days_left != null && inv.days_left <= 7) return <Badge color="amber">{t('inv_due_soon')}</Badge>
-  return <Badge color="blue">{t('inv_open')}</Badge>
+  return <Badge color="blue">{t(inv.direction === 'out' ? 'inv_to_receive' : 'inv_open')}</Badge>
 }
 
 /** "due in 5 days", "3 days late", "due 30.04.2026" */
@@ -44,6 +44,9 @@ export function dueText(t: ReturnType<typeof useI18n>['t'], locale: string, inv:
   return t('inv_due_on', { d: fmtDate(inv.due_date, locale) })
 }
 
+/** Who the invoice is from (a bill to pay) or for (an invoice sent). */
+export const invoiceName = (inv: Pick<Invoice, 'direction' | 'issuer' | 'party'>) => (inv.direction === 'out' ? inv.party?.name : inv.issuer) ?? null
+
 export function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void }) {
   const { t, locale } = useI18n()
   return (
@@ -52,7 +55,7 @@ export function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{inv.issuer || inv.documents[0]?.filename || t('invoice')}{inv.number && <span className="font-normal text-slate-500"> · {inv.number}</span>}</div>
+        <div className="truncate text-sm font-medium">{invoiceName(inv) || inv.documents[0]?.filename || t('invoice')}{inv.number && <span className="font-normal text-slate-500"> · {inv.number}</span>}</div>
         <div className="flex items-center gap-1.5 truncate text-xs text-slate-500">
           <InvoiceStatus inv={inv} />
           <span className={inv.overdue ? 'truncate font-medium text-red-600 dark:text-red-400' : 'truncate'}>{inv.reading ? '' : dueText(t, locale, inv)}</span>
@@ -142,6 +145,109 @@ export function NewInvoiceSheet({ open, onClose, onCreated }: { open: boolean; o
   )
 }
 
+type SentForm = { party_account_id: number | null; amount: string; description: string; account_id: number | null; issue_date: string; due_date: string }
+
+const toSent = (inv?: Invoice | null): SentForm => ({
+  party_account_id: inv?.party?.id ?? null, amount: inv?.amount != null ? num(inv.amount).toFixed(2) : '', description: inv?.description ?? '',
+  account_id: inv?.account_id ?? null, issue_date: inv?.issue_date ?? today(), due_date: inv?.due_date ?? '',
+})
+const sentPayload = (f: SentForm) => ({
+  direction: 'out', party_account_id: f.party_account_id, amount: f.amount ? f.amount.replace(',', '.').replace(/[' ]/g, '') : null,
+  description: f.description || null, account_id: f.account_id, issue_date: f.issue_date || null, due_date: f.due_date || null,
+})
+
+function SentFields({ f, set, locked = false }: { f: SentForm; set: (p: Partial<SentForm>) => void; locked?: boolean }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const refresh = useRefreshLedger()
+  const [adding, setAdding] = useState<string | null>(null)
+  const add = useMutation({
+    mutationFn: (name: string) => api.post<Account>('/api/accounts/persons', { name, owed_to_me: true }),
+    onSuccess: (a) => { refresh(); set({ party_account_id: a.id }); setAdding(null) },
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Field label={t('inv_client')} className="col-span-2">
+        {adding == null ? (
+          <div className="flex gap-2">
+            <AccountPicker className="min-w-0 flex-1" value={f.party_account_id} onChange={(id) => set({ party_account_id: id })} kinds={['receivable']} disabled={locked} />
+            {!locked && <button className="btn-secondary px-3" title={t('inv_client_new')} aria-label={t('inv_client_new')} onClick={() => setAdding('')}><UserPlus className="h-4 w-4" /></button>}
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input className="input min-w-0 flex-1" autoFocus placeholder={t('inv_client_name')} value={adding} onChange={(e) => setAdding(e.target.value)} />
+            <button className="btn-primary px-3" disabled={!adding.trim() || add.isPending} onClick={() => add.mutate(adding.trim())}>{t('add')}</button>
+            <button className="btn-ghost px-2" onClick={() => setAdding(null)}>{t('cancel')}</button>
+          </div>
+        )}
+        {locked && <p className="mt-1 text-xs text-slate-500">{t('inv_client_locked')}</p>}
+      </Field>
+      <Field label={t('inv_description')} className="col-span-2"><input className="input" value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      <Field label={t('amount')}><input inputMode="decimal" className="input text-right tnum" value={f.amount} onChange={(e) => set({ amount: e.target.value })} /></Field>
+      <Field label={t('inv_income_account')}><AccountPicker value={f.account_id} onChange={(id) => set({ account_id: id })} types={['income']} placeholder={t('inv_income_default')} /></Field>
+      <Field label={t('inv_issue_date')}><input type="date" className="input" value={f.issue_date} onChange={(e) => set({ issue_date: e.target.value })} /></Field>
+      <Field label={t('inv_due_date')}><input type="date" className="input" value={f.due_date} placeholder={t('inv_due_default')} onChange={(e) => set({ due_date: e.target.value })} /></Field>
+    </div>
+  )
+}
+
+/** A new invoice to a client: numbered, with its QR-bill. */
+export function NewSentInvoiceSheet({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: number) => void }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const refresh = useRefreshInvoices()
+  const [f, setF] = useState<SentForm>(toSent())
+  useEffect(() => { if (open) setF(toSent()) }, [open])
+  const create = useMutation({
+    mutationFn: () => api.post<Invoice>('/api/invoices', sentPayload(f)),
+    onSuccess: (inv) => { refresh(); onCreated(inv.id) },
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
+  return (
+    <Sheet open={open} onClose={onClose} title={t('inv_new_sent')}>
+      <div className="space-y-4">
+        <SentFields f={f} set={(p) => setF((x) => ({ ...x, ...p }))} />
+        <p className="text-xs text-slate-500">{t('inv_sent_help')} <Link to="/settings" className="underline">{t('inv_settings_link')}</Link></p>
+        <button className="btn-primary w-full" disabled={!f.party_account_id || !f.amount || create.isPending} onClick={() => create.mutate()}>{t('inv_create_sent')}</button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** The payment part of an invoice sent: the Swiss QR code and the data printed next to it. */
+export function QrBillView({ inv }: { inv: Invoice }) {
+  const { t } = useI18n()
+  const q = useQuery({ queryKey: ['invoices', inv.id, 'qr', inv.remaining], queryFn: () => api.get<QrBill>(`/api/invoices/${inv.id}/qr`), retry: false })
+  if (q.isLoading) return <Spinner />
+  if (q.error) return <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{String((q.error as Error).message)} <Link to="/settings" className="underline">{t('inv_settings_link')}</Link></div>
+  const b = q.data!
+  const h = 'text-[11px] font-bold text-slate-900 dark:text-slate-100'
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl bg-white p-4 text-slate-900 ring-1 ring-slate-200 dark:ring-slate-700">
+        <div className="mb-2 text-sm font-bold">{t('qr_payment_part')}</div>
+        <div className="flex flex-wrap gap-4">
+          <div className="w-40 shrink-0">
+            <div className="aspect-square w-40 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: b.svg }} />
+            <div className="mt-2 flex gap-4 text-xs">
+              <div><div className={h}>{t('currency')}</div>{b.currency}</div>
+              <div><div className={h}>{t('amount')}</div>{b.amount ? money(b.amount) : '—'}</div>
+            </div>
+          </div>
+          <div className="min-w-0 flex-1 space-y-2 text-xs leading-snug">
+            <div><div className={h}>{t('qr_account')}</div><span className="font-mono">{b.iban}</span><br />{b.creditor.name}<br />{b.creditor.street} {b.creditor.building}<br />{b.creditor.postcode} {b.creditor.town}</div>
+            <div><div className={h}>{t('inv_reference')} <span className="font-normal text-slate-500">({b.reference_type === 'QRR' ? t('qr_ref_qrr') : t('qr_ref_scor')})</span></div><span className="font-mono">{b.reference}</span></div>
+            {b.message && <div><div className={h}>{t('qr_additional')}</div>{b.message}</div>}
+            {b.debtor && <div><div className={h}>{t('qr_payable_by')}</div>{b.debtor}</div>}
+          </div>
+        </div>
+      </div>
+      <a className="btn-secondary w-full" href={`/api/invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer"><Download className="h-4 w-4" /> {t('inv_pdf')}</a>
+    </div>
+  )
+}
+
 export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () => void }) {
   const { t, locale } = useI18n()
   const toast = useToast()
@@ -154,24 +260,28 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
   })
   const inv = q.data
   const [f, setF] = useState<Form>(toForm())
+  const [sf, setSf] = useState<SentForm>(toSent())
+  const sent = inv?.direction === 'out'
   const [linking, setLinking] = useState(false)
   const [paying, setPaying] = useState(false)
   const [openTx, setOpenTx] = useState<number | null>(null)
-  useEffect(() => { if (inv) setF(toForm(inv)) }, [inv?.id, inv?.reading, inv?.status, inv?.amount]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (inv) { setF(toForm(inv)); setSf(toSent(inv)) } }, [inv?.id, inv?.reading, inv?.status, inv?.amount]) // eslint-disable-line react-hooks/exhaustive-deps
   const done = () => { refresh(); q.refetch() }
   const err = (e: unknown) => toast(String((e as Error).message), 'error')
-  const save = useMutation({ mutationFn: () => api.patch<Invoice>(`/api/invoices/${id}`, payload(f)), onSuccess: () => { toast(t('saved')); done() }, onError: err })
+  const save = useMutation({ mutationFn: () => api.patch<Invoice>(`/api/invoices/${id}`, sent ? sentPayload(sf) : payload(f)), onSuccess: () => { toast(t('saved')); done() }, onError: err })
   const unlink = useMutation({ mutationFn: (txId: number) => api.del(`/api/invoices/${id}/payments/${txId}`), onSuccess: done, onError: err })
   const reread = useMutation({ mutationFn: () => api.post(`/api/invoices/${id}/read`), onSuccess: done, onError: err })
   const del = useMutation({ mutationFn: () => api.del(`/api/invoices/${id}`), onSuccess: () => { refresh(); onClose() }, onError: err })
-  const changed = inv && JSON.stringify(payload(f)) !== JSON.stringify(payload(toForm(inv)))
+  const changed = inv && (sent ? JSON.stringify(sentPayload(sf)) !== JSON.stringify(sentPayload(toSent(inv)))
+    : JSON.stringify(payload(f)) !== JSON.stringify(payload(toForm(inv))))
   const main = inv?.documents.find((d) => d.kind === 'invoice') ?? inv?.documents[0]
 
   return (
-    <Sheet open={id != null} onClose={onClose} title={inv ? (inv.issuer || t('invoice')) + (inv.number ? ` · ${inv.number}` : '') : t('invoice')} wide>
+    <Sheet open={id != null} onClose={onClose} title={inv ? (invoiceName(inv) || t('invoice')) + (inv.number ? ` · ${inv.number}` : '') : t('invoice')} wide>
       {!inv ? <Spinner /> : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_3fr]">
           <div className="min-w-0 space-y-3">
+            {sent && <QrBillView inv={inv} />}
             {main && (isImage(main.mime_type) ? (
               <a href={`/api/receipts/${main.id}/file`} target="_blank" rel="noreferrer"><img src={`/api/receipts/${main.id}/file`} className="max-h-[45vh] w-full rounded-xl bg-slate-50 object-contain dark:bg-slate-800" alt="" /></a>
             ) : main.mime_type === 'application/pdf' ? (
@@ -202,11 +312,19 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
             {inv.status !== 'draft' && inv.amount && (
               <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
                 <div><div className="text-xs text-slate-500">{t('amount')}</div><Money value={inv.amount} className="text-lg font-semibold" /></div>
-                <div><div className="text-xs text-slate-500">{t('inv_remaining')}</div><Money value={inv.remaining} className={num(inv.remaining) > 0 ? 'text-lg font-semibold' : 'text-lg font-semibold text-emerald-700 dark:text-emerald-400'} /></div>
+                <div><div className="text-xs text-slate-500">{t(sent ? 'inv_remaining_sent' : 'inv_remaining')}</div><Money value={inv.remaining} className={num(inv.remaining) > 0 ? 'text-lg font-semibold' : 'text-lg font-semibold text-emerald-700 dark:text-emerald-400'} /></div>
               </div>
             )}
 
-            <InvoiceFields f={f} split={inv.split} set={(p) => setF((x) => ({ ...x, ...p }))} />
+            {sent ? (
+              <>
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div><div className="text-xs text-slate-500">{t('inv_number')}</div><span className="font-mono">{inv.number}</span></div>
+                  <div><div className="text-xs text-slate-500">{t('inv_reference')}</div><span className="break-all font-mono text-xs">{inv.reference}</span></div>
+                </div>
+                <SentFields f={sf} set={(p) => setSf((x) => ({ ...x, ...p }))} locked={!!inv.payments?.length} />
+              </>
+            ) : <InvoiceFields f={f} split={inv.split} set={(p) => setF((x) => ({ ...x, ...p }))} />}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary flex-1" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
                 {inv.status === 'draft' ? t('inv_save_book') : t('save')}
@@ -231,7 +349,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                 {num(inv.remaining) > 0 && (
                   <div className="flex flex-wrap gap-2">
                     <button className="btn-secondary flex-1" onClick={() => setLinking(true)}><Link2 className="h-4 w-4" /> {t('inv_link_payment')}</button>
-                    <button className="btn-secondary flex-1" onClick={() => setPaying(true)}><Banknote className="h-4 w-4" /> {t('inv_mark_paid')}</button>
+                    <button className="btn-secondary flex-1" onClick={() => setPaying(true)}><Banknote className="h-4 w-4" /> {t(sent ? 'inv_mark_received' : 'inv_mark_paid')}</button>
                   </div>
                 )}
               </div>
@@ -266,7 +384,8 @@ function LinkPaymentSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () 
     onSuccess: () => { toast(t('inv_linked')); onDone() },
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
-  const list = q.trim().length >= 2 ? (search.data?.items ?? []).filter((x) => txAmount(x) < 0 && !x.invoice) : cands.data ?? []
+  const sign = inv.direction === 'out' ? 1 : -1  // money in for an invoice sent
+  const list = q.trim().length >= 2 ? (search.data?.items ?? []).filter((x) => txAmount(x) * sign > 0 && !x.invoice) : cands.data ?? []
   return (
     <Sheet open onClose={onClose} title={t('inv_link_payment')} tall>
       <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 space-y-2 bg-white px-4 pb-3 pt-4 dark:bg-slate-900">
@@ -299,12 +418,12 @@ function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
   return (
-    <Sheet open onClose={onClose} title={t('inv_mark_paid')}>
+    <Sheet open onClose={onClose} title={t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-500">{t('inv_pay_help', { v: money(inv.remaining) })}</p>
-        <Field label={t('paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
+        <p className="text-sm text-slate-500">{t(inv.direction === 'out' ? 'inv_received_help' : 'inv_pay_help', { v: money(inv.remaining) })}</p>
+        <Field label={t(inv.direction === 'out' ? 'received_on' : 'paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} /></Field>
         <Field label={t('date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <button className="btn-primary w-full" disabled={!account || pay.isPending} onClick={() => pay.mutate()}>{t('inv_mark_paid')}</button>
+        <button className="btn-primary w-full" disabled={!account || pay.isPending} onClick={() => pay.mutate()}>{t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}</button>
       </div>
     </Sheet>
   )
@@ -317,8 +436,10 @@ export function TxInvoice({ tx, onChanged }: { tx: Transaction; onChanged: () =>
   const refresh = useRefreshInvoices()
   const [pick, setPick] = useState(false)
   const amt = txAmount(tx)
-  const canPay = !tx.invoice && tx.source !== 'invoice' && tx.source !== 'opening' && amt < 0 && tx.lines.some((l) => ['bank', 'credit_card', 'cash'].includes(l.account_kind ?? ''))
-  const open = useQuery({ queryKey: ['invoices', 'list', 'open'], queryFn: () => api.get<Invoice[]>('/api/invoices?status=open'), enabled: pick })
+  // money out pays a bill; money in pays an invoice sent
+  const direction = amt < 0 ? 'in' : 'out'
+  const canPay = !tx.invoice && tx.source !== 'invoice' && tx.source !== 'opening' && amt !== 0 && tx.lines.some((l) => ['bank', 'credit_card', 'cash'].includes(l.account_kind ?? ''))
+  const open = useQuery({ queryKey: ['invoices', 'list', 'open', direction], queryFn: () => api.get<Invoice[]>(`/api/invoices?status=open&direction=${direction}`), enabled: pick })
   const link = useMutation({
     mutationFn: (iid: number) => api.post(`/api/invoices/${iid}/payments`, { transaction_id: tx.id }),
     onSuccess: () => { toast(t('inv_linked')); setPick(false); refresh(); onChanged() },
@@ -330,7 +451,7 @@ export function TxInvoice({ tx, onChanged }: { tx: Transaction; onChanged: () =>
       <Link to={`/invoices?open=${i.id}`} className="flex items-center gap-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
         <FileText className="h-4 w-4 shrink-0" />
         <span className="min-w-0 flex-1">
-          {i.role === 'booking' ? t('inv_tx_booking') : t('inv_tx_payment')}{' '}
+          {i.role === 'booking' ? t(i.direction === 'out' ? 'inv_tx_booking_sent' : 'inv_tx_booking') : t('inv_tx_payment')}{' '}
           <b>{i.issuer || t('invoice')}{i.number && ` · ${i.number}`}</b>
           <span className="block text-xs opacity-80">{dueText(t, locale, { status: i.status, due_date: i.due_date })}</span>
         </span>
@@ -341,17 +462,17 @@ export function TxInvoice({ tx, onChanged }: { tx: Transaction; onChanged: () =>
   const payableCredit = tx.lines.find((l) => l.account_kind === 'payable' && num(l.amount) < 0 && !l.invoice_id)
   if (payableCredit) return <AdoptButton tx={tx} onChanged={onChanged} />
   if (!canPay) return null
-  const sorted = [...(open.data ?? [])].sort((a, b) => Math.abs(num(a.remaining) + amt) - Math.abs(num(b.remaining) + amt))
+  const sorted = [...(open.data ?? [])].sort((a, b) => Math.abs(num(a.remaining) - Math.abs(amt)) - Math.abs(num(b.remaining) - Math.abs(amt)))
   return (
     <>
-      <button className="btn-ghost text-sm" onClick={() => setPick(true)}><FileText className="h-4 w-4" /> {t('inv_pays_invoice')}</button>
+      <button className="btn-ghost text-sm" onClick={() => setPick(true)}><FileText className="h-4 w-4" /> {t(direction === 'out' ? 'inv_pays_sent' : 'inv_pays_invoice')}</button>
       <Sheet open={pick} onClose={() => setPick(false)} title={t('inv_pays_invoice')} tall>
         {open.isLoading ? <Spinner /> : !sorted.length ? <Empty>{t('inv_none_open')}</Empty> : (
           <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
             {sorted.map((inv) => (
               <div key={inv.id} className="flex items-center">
                 <div className="min-w-0 flex-1"><InvoiceRow inv={inv} onClick={() => link.mutate(inv.id)} /></div>
-                {Math.abs(num(inv.remaining) + amt) < 0.005 && <Badge color="green" className="mr-3">=</Badge>}
+                {Math.abs(num(inv.remaining) - Math.abs(amt)) < 0.005 && <Badge color="green" className="mr-3">=</Badge>}
               </div>
             ))}
           </div>

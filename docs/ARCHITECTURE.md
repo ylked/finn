@@ -14,6 +14,9 @@ app/books/                                        ← the ONLY code that changes
     entries.py     create · edit · classify · confirm · delete · off-statement · absorb
     statement.py   book a statement line · link · unlink · merge transfer halves · delete an import
     documents.py   attach · detach · delete a document (and the entry it alone created)
+    invoices.py    bills to pay and invoices sent: booking · payments · numbering · QR-bill data
+    openitems.py   who owes what: match lines that settle each other · open items · suggestions
+    qrbill.py      Swiss QR-bill: references (QRR / SCOR), payload, QR code (pure, no database)
               │
               ▼
 accounting.py   line validation and storage (private to books/), balances, opening balances
@@ -85,6 +88,32 @@ statement lines and entries:
 Statement balances (camt, or a CSV's balance column) are stored per file in the account's natural
 sign (a card's: what is owed). A CSV balance column also shows where a row is missing: each balance
 must follow from the previous one plus the rows between.
+
+## Open items and invoices
+
+People, clients and suppliers have an account of kind `receivable` (a person, a client) or `payable`
+(bills to pay). Each line on such an account is an item:
+
+- **an invoice line** (`invoice_id`): an invoice's booking or one of its payments. The invoice is the
+  item; it is open until its payments cover it. A bill to pay (`direction = in`) is booked
+  expense / 2000; an invoice sent (`out`) client's account / income;
+- **a loose line**: something owed (the share of a purchase someone owes me, a cost to be invoiced
+  later) or something that pays. Lines that settle each other share a `match_id`; a match holding
+  both sides and adding up to zero is closed, otherwise its remainder is still open (partial).
+
+Matching changes no amount and no account. The database keeps a match on one receivable / payable
+account and never on an invoice line (migration 0010). `set_lines` keeps a line's match and invoice
+while the line stays on its account; undo puts back the exact links of the snapshot. Suggestions
+(one payment = one item, or the sum of up to four items close in date, when exactly one combination
+fits) are only proposed, never applied.
+
+An invoice sent gets the year's next number (`2026-001`) and its payment reference: a QR reference
+(27 digits, mod 10) with a QR-IBAN, an ISO 11649 creditor reference (`RF…`) with a plain IBAN. The
+creditor (name, address, IBAN, default income account, terms) is the ledger setting `invoicing`,
+validated on save. On import, money in carrying the reference (or the exact amount from the client,
+one invoice fitting) is linked to the invoice; a partial payment leaves the rest open, and the QR-bill
+then asks for the rest. The PDF (WeasyPrint) carries the standard payment part (receipt + payment
+part, 105 mm, Swiss cross on an error-correction-M code).
 
 ## Reconciliation
 

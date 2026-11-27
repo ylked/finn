@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ t.invoice }} {{ inv.number }}</title>
+<style>
+  @page { size: A4; margin: 0; }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10pt; color: #000; margin: 0; }
+  .page { position: relative; width: 210mm; height: 297mm; }
+  .letter { padding: 18mm 20mm 0 20mm; }
+  .from { font-size: 9pt; line-height: 1.35; }
+  .to { margin: 14mm 0 0 110mm; line-height: 1.35; min-height: 18mm; }
+  h1 { font-size: 16pt; margin: 14mm 0 2mm 0; }
+  .meta td { padding: 0.6mm 6mm 0.6mm 0; }
+  table.items { width: 100%; border-collapse: collapse; margin-top: 10mm; }
+  table.items th { text-align: left; border-bottom: 1px solid #000; padding: 1.5mm 0; font-size: 9pt; }
+  table.items td { padding: 2mm 0; border-bottom: 0.5px solid #ccc; vertical-align: top; }
+  .num, table.items th.num { text-align: right; white-space: nowrap; }
+  .tot td { font-weight: 700; border-bottom: none; border-top: 1px solid #000; }
+  /* payment part: 105 mm at the bottom, receipt 62 mm + payment part 148 mm (Swiss QR-bill) */
+  .qr { position: absolute; left: 0; bottom: 0; width: 210mm; height: 105mm; border-top: 0.2mm dashed #000; }
+  .receipt { position: absolute; left: 0; top: 0; width: 52mm; height: 95mm; padding: 5mm; border-right: 0.2mm dashed #000; }
+  .payment { position: absolute; left: 62mm; top: 0; width: 138mm; height: 95mm; padding: 5mm; }
+  .title { font-size: 11pt; font-weight: 700; margin-bottom: 4mm; }
+  .receipt .h { font-size: 6pt; font-weight: 700; margin-top: 2mm; }
+  .receipt .v { font-size: 8pt; line-height: 1.2; }
+  .payment .h { font-size: 8pt; font-weight: 700; margin-top: 3mm; }
+  .payment .v { font-size: 10pt; line-height: 1.3; }
+  .code { position: absolute; left: 5mm; top: 17mm; width: 46mm; height: 46mm; }
+  .amount { position: absolute; left: 5mm; top: 68mm; width: 46mm; }
+  .info { position: absolute; left: 56mm; top: 5mm; width: 87mm; }
+  .r-amount { position: absolute; left: 5mm; top: 70mm; width: 52mm; }
+  .accept { position: absolute; right: 5mm; top: 86mm; font-size: 6pt; font-weight: 700; }
+  .box { border: 0.3mm solid #000; }
+  .row { display: flex; gap: 6mm; }
+  .blank-r { width: 52mm; height: 18mm; margin-top: 1mm; }
+  .blank-p { width: 65mm; height: 25mm; }
+  .blank-ra { width: 30mm; height: 10mm; }
+  .blank-pa { width: 40mm; height: 15mm; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="letter">
+    <div class="from">
+      <b>{{ c.name }}</b><br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}
+    </div>
+    <div class="to">{{ debtor or "" }}</div>
+    <h1>{{ t.invoice }} {{ inv.number }}</h1>
+    <table class="meta">
+      <tr><td>{{ t.date }}</td><td>{{ date(inv.issue_date) }}</td></tr>
+      {% if inv.due_date %}<tr><td>{{ t.due }}</td><td>{{ date(inv.due_date) }}</td></tr>{% endif %}
+      <tr><td>{{ t.reference }}</td><td>{{ b.reference }}</td></tr>
+    </table>
+    <table class="items">
+      <tr><th>{{ t.description }}</th><th class="num">{{ t.amount }} {{ inv.currency }}</th></tr>
+      <tr><td>{{ inv.description or "" }}</td><td class="num">{{ money(inv.amount) }}</td></tr>
+      {% if paid %}<tr><td>{{ t.paid }}</td><td class="num">-{{ money(paid) }}</td></tr>{% endif %}
+      <tr class="tot"><td>{{ t.to_pay }}</td><td class="num">{{ money(b.amount or 0) }}</td></tr>
+    </table>
+  </div>
+
+  <div class="qr">
+    <div class="receipt">
+      <div class="title">{{ t.receipt }}</div>
+      <div class="h">{{ t.account }}</div>
+      <div class="v">{{ b.iban }}<br>{{ c.name }}<br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}</div>
+      <div class="h">{{ t.reference }}</div><div class="v">{{ b.reference }}</div>
+      <div class="h">{{ t.payable_by }}</div><div class="box blank-r"></div>
+      <div class="r-amount">
+        <div class="row"><div><div class="h">{{ t.currency }}</div><div class="v">{{ b.currency }}</div></div>
+          <div><div class="h">{{ t.amount }}</div>{% if b.amount %}<div class="v">{{ money(b.amount)|replace("’", " ") }}</div>{% else %}<div class="box blank-ra"></div>{% endif %}</div></div>
+      </div>
+      <div class="accept">{{ t.acceptance }}</div>
+    </div>
+    <div class="payment">
+      <div class="title">{{ t.payment_part }}</div>
+      <div class="code">{{ svg|safe }}</div>
+      <div class="amount">
+        <div class="row"><div><div class="h">{{ t.currency }}</div><div class="v">{{ b.currency }}</div></div>
+          <div><div class="h">{{ t.amount }}</div>{% if b.amount %}<div class="v">{{ money(b.amount)|replace("’", " ") }}</div>{% else %}<div class="box blank-pa"></div>{% endif %}</div></div>
+      </div>
+      <div class="info">
+        <div class="h" style="margin-top:0">{{ t.account }}</div>
+        <div class="v">{{ b.iban }}<br>{{ c.name }}<br>{{ c.street }} {{ c.building }}<br>{{ c.postcode }} {{ c.town }}</div>
+        <div class="h">{{ t.reference }}</div><div class="v">{{ b.reference }}</div>
+        {% if b.message %}<div class="h">{{ t.additional }}</div><div class="v">{{ b.message }}</div>{% endif %}
+        <div class="h">{{ t.payable_by }}</div><div class="box blank-p"></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

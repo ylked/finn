@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings, ShieldCheck, History } from 'lucide-react'
+import { BarChart3, BookOpen, PieChart, CheckCheck, FileText, FileUp, Home, List, LogOut, Menu, Plus, Receipt, Settings, ShieldCheck, History, Scale } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -16,6 +16,7 @@ const items: { to: string; key: Key; icon: typeof Home }[] = [
   { to: '/imports', key: 'nav_imports', icon: FileUp },
   { to: '/receipts', key: 'nav_receipts', icon: Receipt },
   { to: '/invoices', key: 'nav_invoices', icon: FileText },
+  { to: '/open-items', key: 'nav_open_items', icon: Scale },
   { to: '/insights', key: 'nav_insights', icon: PieChart },
   { to: '/reports', key: 'nav_reports', icon: BarChart3 },
   { to: '/accounts', key: 'nav_accounts', icon: BookOpen },

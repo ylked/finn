@@ -23,6 +23,15 @@ counted; a payment is the usual transfer to that account, its line on the accoun
 and the amount still due is the invoice amount minus those lines.
 Payments are recognised automatically on import (QR reference, creditor IBAN, or amount + name) and
 can be linked by hand.
+
+An invoice sent to a client (``direction = out``) mirrors this on the client's account (receivable):
+
+    client's account             +amount   invoice_id = the invoice
+    income account (category)    -amount
+
+and a payment is money in whose counter side is the client's account, tagged with the invoice.
+It gets the next number of the year and a payment reference (QR reference with a QR-IBAN, creditor
+reference otherwise: qrbill.py), by which the payment is recognised on import.
 """
 
 from __future__ import annotations
@@ -76,6 +85,28 @@ def payable_account(db: Session, ledger_id: int) -> Account:
     return acc
 
 
+def open_account(db: Session, ledger: Ledger, inv: Invoice) -> Account:
+    """The account the invoice is booked on and settled through: bills payable, or the client's account."""
+    if inv.direction == "out":
+        acc = db.get(Account, inv.party_account_id) if inv.party_account_id else None
+        if acc is None or acc.ledger_id != ledger.id or acc.kind != "receivable" or acc.is_group:
+            raise AccountingError("Choose the client's account (a person / client receivable account)")
+        return acc
+    return payable_account(db, ledger.id)
+
+
+def party_name(inv: Invoice) -> str | None:
+    """Who the invoice is from (in) or for (out)."""
+    if inv.direction == "out":
+        return inv.party_account.name if inv.party_account else None
+    return inv.issuer
+
+
+def _paying(inv: Invoice):
+    """Condition on the invoice's payment lines (the other side of its booking)."""
+    return JournalLine.amount < 0 if inv.direction == "out" else JournalLine.amount > 0
+
+
 def norm_ref(ref: str | None) -> str:
     """Payment reference without spaces and leading zeros (QR / BVR references are zero-padded)."""
     return re.sub(r"[^0-9A-Z]", "", (ref or "").upper()).lstrip("0")
@@ -90,7 +121,7 @@ def norm_iban(iban: str | None) -> str:
 
 def settled_account(db: Session, inv: Invoice) -> Account | None:
     """The debt account this invoice is the bill of (credit card...), when it is not a new expense."""
-    if inv.account_id is None:
+    if inv.account_id is None or inv.direction == "out":
         return None
     acc = db.get(Account, inv.account_id)
     return acc if acc is not None and acc.type == "liability" and acc.kind != "payable" else None
@@ -121,7 +152,7 @@ def remaining_many(db: Session, invs: list[Invoice]) -> dict[int, Decimal]:
     for inv in invs:
         total = Decimal(rows.get(inv.id) or 0)
         if inv.transaction_id is not None:
-            out[inv.id] = -total
+            out[inv.id] = total if inv.direction == "out" else -total
         elif is_booked(db, inv):
             out[inv.id] = q(inv.amount) - total  # bill of a debt: what the tagged payments have not covered
     return out
@@ -131,7 +162,7 @@ def payment_lines(db: Session, inv: Invoice) -> list[JournalLine]:
     return list(db.scalars(
         select(JournalLine)
         .options(selectinload(JournalLine.transaction))
-        .where(JournalLine.invoice_id == inv.id, JournalLine.amount > 0)
+        .where(JournalLine.invoice_id == inv.id, _paying(inv))
         .order_by(JournalLine.id)
     ))
 
@@ -147,7 +178,7 @@ def refresh(db: Session, inv: Invoice, rem: Decimal | None = None) -> str:
         inv.status = "paid"
         inv.paid_date = db.scalar(
             select(func.max(Transaction.date)).join(JournalLine)
-            .where(JournalLine.invoice_id == inv.id, JournalLine.amount > 0)
+            .where(JournalLine.invoice_id == inv.id, _paying(inv))
         ) or inv.paid_date or dt.date.today()
     else:
         inv.status, inv.paid_date = "open", None
@@ -161,6 +192,8 @@ def missing(inv: Invoice, base_currency: str) -> list[str]:
         out.append("amount")
     if (inv.currency or base_currency).upper() != base_currency.upper():
         out.append("currency")
+    if inv.direction == "out" and inv.party_account_id is None:
+        out.append("client")
     return out
 
 
@@ -177,7 +210,8 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
         return None
     if missing(inv, ledger.base_currency):
         return None
-    payable = payable_account(db, ledger.id)
+    payable = open_account(db, ledger, inv)
+    s = -1 if inv.direction == "out" else 1  # the category side: an expense (+) or an income (-)
     target = inv.account_id
     if target is not None:
         acc = db.get(Account, target)
@@ -186,35 +220,36 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
     if target is None:
         target = suspense_account(db, ledger.id).id
     date = inv.issue_date or dt.date.today()
-    label = " ".join(x for x in ("Facture", inv.issuer or "", inv.number and f"n° {inv.number}") if x)
+    name = party_name(inv)
+    label = " ".join(x for x in ("Facture", inv.number and f"n° {inv.number}", name or "") if x)
     tx = inv.transaction
-    expense = [LineIn(target, q(inv.amount), inv.description[:500] if inv.description else None)]
+    expense = [LineIn(target, s * q(inv.amount), inv.description[:500] if inv.description else None)]
     if tx is not None:
         # keep a split over several categories (or an entry the user booked himself) as long as it adds up
         others = [ln for ln in tx.lines if ln.account_id != payable.id]
-        if others and sum(ln.amount for ln in others) == q(inv.amount) and (
+        if others and sum(ln.amount for ln in others) == s * q(inv.amount) and (
                 len(others) > 1 or others[0].account_id == target or inv.account_id is None):
             expense = [LineIn(ln.account_id, ln.amount, ln.memo, ln.orig_amount, ln.orig_currency, ln.bank_entry_id)
                        for ln in others]
         elif any(ln.bank_entry_id for ln in others):
             # the entry holds a statement line: rebuilding it would leave that line unbooked
             raise AccountingError("The invoice's entry comes from a statement: change its amount or category in the entry")
-    lines = [*expense, LineIn(payable.id, -q(inv.amount), None, invoice_id=inv.id)]
+    lines = [*expense, LineIn(payable.id, -s * q(inv.amount), None, invoice_id=inv.id)]
     if tx is None:
         tx = create_transaction(db, ledger.id, date, label, lines, source="invoice", state=state,
-                                counterparty=inv.issuer, user_id=user_id)
+                                counterparty=name, user_id=user_id)
         inv.transaction_id, inv.transaction = tx.id, tx
     else:
         set_lines(db, tx, lines)
         tx.date = date
         if tx.source == "invoice":  # an entry the user wrote himself keeps its texts
-            tx.description, tx.counterparty = label[:500], inv.issuer
+            tx.description, tx.counterparty = label[:500], name
     if any(db.get(Account, ln.account_id).kind == "suspense" for ln in lines):
         tx.state = "unclassified"
     elif tx.state == "unclassified":
         tx.state = state
     # the payee
-    if inv.issuer and inv.merchant_id is None:
+    if inv.direction == "in" and inv.issuer and inv.merchant_id is None:
         m = (matcher or Matcher(db, ledger)).named(inv.issuer.strip(), domain)
         inv.merchant_id = m.id
     if inv.merchant_id and not tx.merchant_locked:
@@ -246,6 +281,8 @@ def _drop_booking(db: Session, inv: Invoice) -> None:
 def adopt(db: Session, ledger: Ledger, inv: Invoice, tx: Transaction) -> None:
     """Make an entry already booked against the payable account (expense / 2000) the invoice's booking.
     Missing invoice fields are taken from the entry."""
+    if inv.direction != "in":
+        raise AccountingError("Only a bill to pay can take over an existing entry")
     payable = payable_account(db, ledger.id)
     if tx.ledger_id != ledger.id or tx.source == "opening":
         raise AccountingError("Unknown transaction")
@@ -270,6 +307,77 @@ def adopt(db: Session, ledger: Ledger, inv: Invoice, tx: Transaction) -> None:
     if inv.merchant_id and not tx.merchant_locked:
         tx.merchant_id, tx.merchant_locked = inv.merchant_id, True
     refresh(db, inv)
+
+
+# ---------------------------------------------------------------------------- invoices sent
+
+
+def next_number(db: Session, ledger: Ledger, year: int) -> str:
+    """The year's next invoice number (2026-001, 2026-002...). The ledger row is locked meanwhile."""
+    db.execute(select(Ledger.id).where(Ledger.id == ledger.id).with_for_update())
+    used = db.scalars(select(Invoice.number).where(Invoice.ledger_id == ledger.id, Invoice.direction == "out",
+                                                   Invoice.number.like(f"{year}-%"))).all()
+    n = max((int(x.split("-", 1)[1]) for x in used if x and x.split("-", 1)[1].isdigit()), default=0) + 1
+    return f"{year}-{n:03d}"
+
+
+def issue(db: Session, ledger: Ledger, *, party_account_id: int, amount: Decimal | None, description: str | None,
+          account_id: int | None = None, issue_date: dt.date | None = None, due_date: dt.date | None = None,
+          user_id: int | None = None) -> Invoice:
+    """A new invoice to a client: numbered, with the payment reference of the QR-bill, booked once
+    complete. The creditor (IBAN, address) comes from the invoicing settings."""
+    from . import qrbill
+
+    try:
+        iban, _ = qrbill.creditor(ledger)
+    except qrbill.QrBillError as e:
+        raise AccountingError(str(e)) from e
+    cfg = (ledger.settings or {}).get("invoicing") or {}
+    issue_date = issue_date or dt.date.today()
+    if account_id is None and cfg.get("income_account_code"):
+        account_id = db.scalar(select(Account.id).where(Account.ledger_id == ledger.id,
+                                                        Account.code == cfg["income_account_code"]))
+    inv = Invoice(ledger_id=ledger.id, direction="out", party_account_id=party_account_id, currency=ledger.base_currency,
+                  amount=q(amount) if amount else None, description=description, account_id=account_id,
+                  issue_date=issue_date, due_date=due_date or issue_date + dt.timedelta(days=int(cfg.get("due_days") or 30)),
+                  created_by=user_id)
+    open_account(db, ledger, inv)  # a client's account
+    inv.number = next_number(db, ledger, issue_date.year)
+    _, inv.reference = qrbill.reference_for(iban, inv.number)
+    inv.iban = iban
+    db.add(inv)
+    db.flush()
+    book(db, ledger, inv, user_id=user_id)
+    return inv
+
+
+def qr_bill(db: Session, ledger: Ledger, inv: Invoice) -> dict:
+    """The payment part of an invoice sent: the QR code and what is printed next to it."""
+    from . import qrbill
+
+    if inv.direction != "out":
+        raise AccountingError("Only invoices sent have a payment part")
+    try:
+        _, cred = qrbill.creditor(ledger)
+        iban = inv.iban or ""
+        ref_type = "QRR" if qrbill.is_qr_iban(iban) else "SCOR"
+        rem = remaining(db, inv) if inv.status != "draft" else (q(inv.amount) if inv.amount else None)
+        amount = rem if rem and rem > 0 else None
+        message = " ".join(x for x in (f"Facture {inv.number}", inv.description or "") if x)[:140]
+        data = qrbill.payload(iban, cred, amount, inv.currency, ref_type, inv.reference or "", message)
+    except qrbill.QrBillError as e:
+        raise AccountingError(str(e)) from e
+    return {
+        "svg": qrbill.qr_svg(data),
+        "iban": qrbill.fmt_iban(iban),
+        "creditor": cred.__dict__,
+        "reference": qrbill.fmt_reference(inv.reference or ""),
+        "reference_type": ref_type,
+        "amount": amount,
+        "currency": inv.currency,
+        "message": message,
+        "debtor": party_name(inv),
+    }
 
 
 # ---------------------------------------------------------------------------- payments
@@ -297,19 +405,22 @@ def link_payment(db: Session, ledger: Ledger, inv: Invoice, tx: Transaction, *, 
         _link_to_debt(db, inv, tx, debt, state)
         return
     src = _payment_side(tx)
-    if src is None or src.amount >= 0:
+    if inv.direction == "out":
+        if src is None or src.amount <= 0:
+            raise AccountingError("Only money received (on a bank, card or cash account) can settle an invoice sent")
+    elif src is None or src.amount >= 0:
         raise AccountingError("Only a payment (money out of a bank, card or cash account) can settle an invoice")
     others = [ln for ln in tx.lines if ln is not src]
     if any(ln.bank_entry_id for ln in others):
         raise AccountingError("Transfers between two statement lines cannot settle an invoice")
-    payable = payable_account(db, ledger.id)
+    payable = open_account(db, ledger, inv)
     lines = [LineIn(src.account_id, src.amount, src.memo, src.orig_amount, src.orig_currency, src.bank_entry_id),
              LineIn(payable.id, -src.amount, None, invoice_id=inv.id)]
     set_lines(db, tx, lines)
     tx.state = state
     if tx.ai_status == "pending":
         tx.ai_status = "done"
-    tx.ai_reason = f"Paiement / payment: {inv.issuer or ''} {inv.number or ''}".strip()
+    tx.ai_reason = f"Paiement / payment: {party_name(inv) or ''} {inv.number or ''}".strip()
     if inv.merchant_id and not tx.merchant_locked:
         tx.merchant_id, tx.merchant_locked = inv.merchant_id, True
     db.flush()
@@ -378,13 +489,15 @@ def pay_from(db: Session, ledger: Ledger, inv: Invoice, account_id: int, date: d
     rem = remaining(db, inv)
     if not is_booked(db, inv) or rem <= 0:
         raise AccountingError("Nothing left to pay")
-    payable = settled_account(db, inv) or payable_account(db, ledger.id)
+    payable = settled_account(db, inv) or open_account(db, ledger, inv)
     if acc.id == payable.id:
         raise AccountingError("Choose the account the bill was paid from")
-    label = " ".join(x for x in ("Paiement facture", inv.issuer or "", inv.number and f"n° {inv.number}") if x)
+    s = -1 if inv.direction == "out" else 1  # money in for an invoice sent
+    word = "Paiement reçu facture" if inv.direction == "out" else "Paiement facture"
+    label = " ".join(x for x in (word, inv.number and f"n° {inv.number}", party_name(inv) or "") if x)
     tx = create_transaction(db, ledger.id, date, label,
-                            [LineIn(payable.id, rem, None, invoice_id=inv.id), LineIn(acc.id, -rem)],
-                            counterparty=inv.issuer, user_id=user_id)
+                            [LineIn(payable.id, s * rem, None, invoice_id=inv.id), LineIn(acc.id, -s * rem)],
+                            counterparty=party_name(inv), user_id=user_id)
     if inv.merchant_id:
         tx.merchant_id, tx.merchant_locked = inv.merchant_id, True
     refresh(db, inv)
@@ -409,27 +522,30 @@ def _score(inv: Invoice, rem: Decimal, amount_out: Decimal, date: dt.date, text:
         return None
     ref = norm_ref(inv.reference)
     ref_hit = len(ref) >= 6 and ref in re.sub(r"[^0-9A-Z]", "", text.upper())
-    iban_hit = bool(inv.iban and cp_iban and norm_iban(inv.iban) == norm_iban(cp_iban))
+    # the payee's IBAN identifies a bill to pay; on an invoice sent it is my own
+    iban_hit = inv.direction == "in" and bool(inv.iban and cp_iban and norm_iban(inv.iban) == norm_iban(cp_iban))
     if amount_out != rem:
         # a reference names the invoice even for a partial payment
         return (True, 3.0) if ref_hit and 0 < amount_out <= rem else None
-    sim = similarity(tokens(inv.issuer), tokens(text))
+    sim = similarity(tokens(party_name(inv)), tokens(text))
     strong = ref_hit or iban_hit
     return strong, (2 if ref_hit else 0) + (1 if iban_hit else 0) + sim
 
 
 def match_entry(db: Session, ledger: Ledger, tx: Transaction, be: BankEntry) -> Invoice | None:
-    """For a new statement line (money out): the open invoice it pays, if recognisable."""
-    if be.amount >= 0:
+    """For a new statement line: the open invoice it pays (money out) or that a client pays (money in)."""
+    if be.amount == 0:
         return None
-    invs = db.scalars(select(Invoice).where(Invoice.ledger_id == ledger.id, Invoice.status == "open")).all()
+    direction = "out" if be.amount > 0 else "in"
+    invs = db.scalars(select(Invoice).where(Invoice.ledger_id == ledger.id, Invoice.status == "open",
+                                            Invoice.direction == direction)).all()
     if not invs:
         return None
     rems = remaining_many(db, invs)
     text = _entry_text(be, tx)
     scored = []
     for inv in invs:
-        s = _score(inv, rems.get(inv.id, ZERO), -be.amount, tx.date, text, be.counterparty_iban)
+        s = _score(inv, rems.get(inv.id, ZERO), abs(be.amount), tx.date, text, be.counterparty_iban)
         if s is not None:
             scored.append((s, inv))
     return _pick(scored)
@@ -451,9 +567,9 @@ def find_payment(db: Session, ledger: Ledger, inv: Invoice) -> Transaction | Non
         return None
     best = None
     for tx, ln, be in _outflows(db, ledger, inv, states=("unclassified", "auto")):
-        if ln.amount != -rem:
+        if abs(ln.amount) != rem:
             continue
-        s = _score(inv, rem, -ln.amount, tx.date, _entry_text(be, tx), be.counterparty_iban if be else None)
+        s = _score(inv, rem, abs(ln.amount), tx.date, _entry_text(be, tx), be.counterparty_iban if be else None)
         if s is not None:
             if best is None or s > best[0]:
                 best = (s, tx)
@@ -464,6 +580,7 @@ def find_payment(db: Session, ledger: Ledger, inv: Invoice) -> Transaction | Non
 
 
 def _outflows(db: Session, ledger: Ledger, inv: Invoice, states: tuple[str, ...] | None = None, limit: int = 300):
+    """Money out (a bill to pay) or in (an invoice sent) that could be its payment."""
     start = (inv.issue_date or dt.date.today()) - dt.timedelta(days=LOOKBACK_DAYS)
     end = max(inv.due_date or start, start) + dt.timedelta(days=LOOKAHEAD_DAYS)
     stmt = (
@@ -471,7 +588,8 @@ def _outflows(db: Session, ledger: Ledger, inv: Invoice, states: tuple[str, ...]
         .join(JournalLine, JournalLine.transaction_id == Transaction.id)
         .join(Account, Account.id == JournalLine.account_id)
         .outerjoin(BankEntry, BankEntry.id == JournalLine.bank_entry_id)
-        .where(Transaction.ledger_id == ledger.id, Account.kind.in_(PAYMENT_KINDS), JournalLine.amount < 0,
+        .where(Transaction.ledger_id == ledger.id, Account.kind.in_(PAYMENT_KINDS),
+               JournalLine.amount > 0 if inv.direction == "out" else JournalLine.amount < 0,
                Transaction.date.between(start, end), Transaction.source != "opening",
                Transaction.id != (inv.transaction_id or 0))
         .where(~Transaction.lines.any(JournalLine.invoice_id.is_not(None)))
@@ -490,14 +608,14 @@ def candidates(db: Session, ledger: Ledger, inv: Invoice, limit: int = 10) -> li
     rem = remaining(db, inv)
     ref = inv.issue_date or dt.date.today()
     out = []
-    issuer = tokens(inv.issuer)
+    issuer = tokens(party_name(inv))
     for tx, ln, be in _outflows(db, ledger, inv):
         text = _entry_text(be, tx)
         sim = similarity(issuer, tokens(text))
-        exact = -ln.amount == rem
+        exact = abs(ln.amount) == rem
         if not exact and sim == 0:
             continue
-        s = _score(inv, rem, -ln.amount, tx.date, text, be.counterparty_iban if be else None)
+        s = _score(inv, rem, abs(ln.amount), tx.date, text, be.counterparty_iban if be else None)
         out.append(((0 if s and s[0] else 1), (0 if exact else 1), -sim, abs((tx.date - ref).days), tx.id, tx))
     out.sort(key=lambda x: x[:5])
     seen, res = set(), []

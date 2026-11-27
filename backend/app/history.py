@@ -53,7 +53,7 @@ def _snap_db(db: Session, tx_id: int) -> dict | None:
         return None
     lines = db.execute(
         select(JournalLine.account_id, JournalLine.amount, JournalLine.memo, JournalLine.bank_entry_id,
-               JournalLine.invoice_id, JournalLine.orig_amount, JournalLine.orig_currency)
+               JournalLine.invoice_id, JournalLine.match_id, JournalLine.orig_amount, JournalLine.orig_currency)
         .where(JournalLine.transaction_id == tx_id)
         .order_by(JournalLine.position, JournalLine.id)
     ).all()
@@ -61,16 +61,17 @@ def _snap_db(db: Session, tx_id: int) -> dict | None:
         "date": row.date.isoformat(), "description": row.description, "state": row.state, "source": row.source,
         "off_statement": bool(row.off_statement), "ledger_id": row.ledger_id,
         "lines": [{"account_id": x.account_id, "amount": str(x.amount), "memo": x.memo, "bank_entry_id": x.bank_entry_id,
-                   "invoice_id": x.invoice_id, "orig_amount": str(x.orig_amount) if x.orig_amount is not None else None,
+                   "invoice_id": x.invoice_id, "match_id": x.match_id, "orig_amount": str(x.orig_amount) if x.orig_amount is not None else None,
                    "orig_currency": x.orig_currency} for x in lines],
     }
 
 
 def _key(s: dict | None) -> tuple | None:
-    """What counts as a change (memo and invoice links included, order of lines not)."""
+    """What counts as a change (memo, invoice links and matches included, order of lines not)."""
     if s is None:
         return None
-    lines = sorted((x["account_id"], x["amount"], x["memo"] or "", x["bank_entry_id"] or 0, x["invoice_id"] or 0)
+    lines = sorted((x["account_id"], x["amount"], x["memo"] or "", x["bank_entry_id"] or 0, x["invoice_id"] or 0,
+                    x.get("match_id") or 0)
                    for x in s["lines"])
     return (s["date"], s["description"], s["state"], s["off_statement"], tuple(lines))
 
@@ -299,7 +300,7 @@ def _lines(s: dict):
 
     return [LineIn(x["account_id"], Decimal(x["amount"]), x["memo"],
                    Decimal(x["orig_amount"]) if x.get("orig_amount") else None, x.get("orig_currency"),
-                   x["bank_entry_id"], x["invoice_id"]) for x in s["lines"]]
+                   x["bank_entry_id"], x["invoice_id"], x.get("match_id")) for x in s["lines"]]
 
 
 def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
@@ -334,7 +335,7 @@ def undo(db: Session, ev: TransactionEvent) -> Transaction | None:
             ln.bank_entry_id = None
         db.flush()
     invoices = {ln.invoice_id for ln in tx.lines if ln.invoice_id} | {x["invoice_id"] for x in b["lines"] if x["invoice_id"]}
-    set_lines(db, tx, _lines(b))
+    set_lines(db, tx, _lines(b), carry_links=False)
     db.flush()
     for be_id in sorted(freed):
         _rehome(db, be_id, ev)

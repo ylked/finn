@@ -65,8 +65,11 @@ def to_out(tx: Transaction, cls=TransactionOut):
     invoice = None
     if inv_line is not None and inv_line.invoice is not None:
         i = inv_line.invoice
-        invoice = InvoiceBrief(id=i.id, issuer=i.issuer, number=i.number, status=i.status, due_date=i.due_date,
-                               amount=i.amount, role="booking" if i.transaction_id == tx.id else "payment")
+        from ..books.invoices import party_name
+
+        invoice = InvoiceBrief(id=i.id, issuer=party_name(i), number=i.number, status=i.status, due_date=i.due_date,
+                               amount=i.amount, role="booking" if i.transaction_id == tx.id else "payment",
+                               direction=i.direction)
     # lines that a bank statement should confirm: on accounts that get imported statements (not cash, Uber credit…)
     with_stmt = statement_accounts(object_session(tx), tx.ledger_id)
     pay = [ln for ln in tx.lines if ln.account_id in with_stmt]

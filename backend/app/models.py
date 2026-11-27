@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     LargeBinary,
     CheckConstraint,
@@ -28,6 +29,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -193,13 +195,19 @@ class JournalLine(Base):
     )
     # on the payable account: this line books (credit) or settles (debit) that invoice
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="SET NULL"), index=True)
+    # on a person's or supplier's account (receivable / payable): lines sharing a match settle each other
+    # (what they owe and what paid it). Invoice lines are settled through their invoice instead.
+    match_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
 
     transaction: Mapped[Transaction] = relationship(back_populates="lines")
     account: Mapped[Account] = relationship()
     bank_entry: Mapped[BankEntry | None] = relationship(back_populates="line")
     invoice: Mapped[Invoice | None] = relationship()
 
-    __table_args__ = (CheckConstraint("amount <> 0", name="ck_line_nonzero"),)
+    __table_args__ = (
+        CheckConstraint("amount <> 0", name="ck_line_nonzero"),
+        CheckConstraint("invoice_id IS NULL OR match_id IS NULL", name="ck_line_invoice_or_match"),
+    )
 
 
 class ImportBatch(Base):
@@ -313,14 +321,18 @@ class Receipt(TimestampMixin, Base):
 
 
 class Invoice(TimestampMixin, Base):
-    """A bill to pay. Once complete it is booked as expense / payable (``transaction``) on its issue
-    date; payments are lines on the payable account carrying ``invoice_id`` (see invoices.py)."""
+    """A bill to pay (``in``) or one sent to a client (``out``). Once complete it is booked
+    (``transaction``) on its issue date: expense / payable, or client's account / income; payments
+    are lines on that account carrying ``invoice_id`` (see books/invoices.py)."""
 
     __tablename__ = "invoices"
     id: Mapped[int] = mapped_column(primary_key=True)
     ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
     # draft (being read / incomplete, not booked) | open | paid
     status: Mapped[str] = mapped_column(String(16), default="draft", server_default="draft")
+    direction: Mapped[str] = mapped_column(String(3), default="in", server_default="in")
+    # out: the client's account (receivable), where the invoice is booked and its payments settle it
+    party_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
     issuer: Mapped[str | None] = mapped_column(String(255))
     merchant_id: Mapped[int | None] = mapped_column(ForeignKey("merchants.id", ondelete="SET NULL"))
     number: Mapped[str | None] = mapped_column(String(100))
@@ -331,7 +343,7 @@ class Invoice(TimestampMixin, Base):
     due_date: Mapped[dt.date | None] = mapped_column(Date)
     amount: Mapped[Decimal | None] = mapped_column(Money)
     currency: Mapped[str] = mapped_column(String(3), default="CHF", server_default="CHF")
-    # expense category
+    # expense category (in), income category (out)
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
     description: Mapped[str | None] = mapped_column(Text)
     transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"),
@@ -341,13 +353,18 @@ class Invoice(TimestampMixin, Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     merchant: Mapped[Merchant | None] = relationship()
-    account: Mapped[Account | None] = relationship()
+    account: Mapped[Account | None] = relationship(foreign_keys=[account_id])
+    party_account: Mapped[Account | None] = relationship(foreign_keys=[party_account_id])
     transaction: Mapped[Transaction | None] = relationship()
     documents: Mapped[list[Receipt]] = relationship(order_by="Receipt.id")
 
     __table_args__ = (
         CheckConstraint("status in ('draft','open','paid')", name="ck_invoice_status"),
+        CheckConstraint("direction in ('in','out')", name="ck_invoice_direction"),
+        CheckConstraint("direction = 'in' OR party_account_id IS NOT NULL", name="ck_invoice_out_party"),
         Index("ix_invoice_ledger_status", "ledger_id", "status", "due_date"),
+        # numbers of the invoices sent are unique (a client pays by its reference)
+        Index("uq_invoice_out_number", "ledger_id", "number", unique=True, postgresql_where=text("direction = 'out'")),
     )
 
 

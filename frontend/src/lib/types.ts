@@ -105,6 +105,7 @@ export type DocKind = 'receipt' | 'invoice' | 'payment' | 'other'
 
 export interface InvoiceBrief {
   id: number
+  direction?: 'in' | 'out'
   issuer: string | null
   number: string | null
   status: InvoiceStatus
@@ -118,6 +119,8 @@ export type InvoiceStatus = 'draft' | 'open' | 'paid'
 export interface Invoice {
   id: number
   status: InvoiceStatus
+  direction: 'in' | 'out'
+  party: { id: number; code: string; name: string } | null
   reading: boolean
   issuer: string | null
   merchant: MerchantBrief | null
@@ -231,4 +234,60 @@ export interface Merchant extends MerchantBrief {
   tx_count: number
   total: string
   last_date: string | null
+}
+
+export interface QrBill {
+  svg: string
+  iban: string
+  creditor: { name: string; street: string; building: string; postcode: string; town: string; country: string }
+  reference: string
+  reference_type: 'QRR' | 'SCOR'
+  amount: string | null
+  currency: string
+  message: string
+  debtor: string | null
+}
+
+export interface OpenLine {
+  line_id: number
+  transaction_id: number
+  date: string
+  description: string
+  counterparty: string | null
+  memo: string | null
+  amount: string
+  source: string
+  state: string
+}
+
+export interface OpenMatch { match_id: number; open: string; closed: boolean; date: string; lines: OpenLine[] }
+
+export interface OpenInvoice {
+  invoice_id: number
+  direction: 'in' | 'out'
+  number: string | null
+  status: InvoiceStatus
+  name: string | null
+  issue_date: string | null
+  due_date: string | null
+  amount: string | null
+  open: string
+  overdue: boolean
+  lines: OpenLine[]
+}
+
+export interface OpenItems {
+  account: { id: number; code: string; name: string; kind: string; type: string }
+  balance: string
+  open: OpenLine[]
+  partial: OpenMatch[]
+  settled: OpenMatch[]
+  invoices: OpenInvoice[]
+  suggestions: { line_ids: number[]; amount: string; lines: OpenLine[] }[]
+}
+
+export interface OpenItemsOverview {
+  owed_to_me: string
+  i_owe: string
+  accounts: { account_id: number; code: string; name: string; kind: string; type: string; balance: string; owed_to_me: string; open_lines: number }[]
 }

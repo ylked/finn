@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Camera, FilePlus2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { InvoiceRow, InvoiceSheet, NewInvoiceSheet, useRefreshInvoices } from '../components/Invoice'
+import { InvoiceRow, InvoiceSheet, NewInvoiceSheet, NewSentInvoiceSheet, useRefreshInvoices } from '../components/Invoice'
 import { Chips, Empty, Money, PageTitle, Spinner, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { num } from '../lib/format'
@@ -19,6 +19,7 @@ export function Invoices() {
   const refresh = useRefreshInvoices()
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') as Tab) || 'todo'
+  const dir = sp.get('dir') === 'out' ? 'out' : 'in'  // bills to pay, or invoices I sent
   const openId = sp.get('open') ? Number(sp.get('open')) : null
   const setParam = (k: string, v: string | null) => {
     const n = new URLSearchParams(sp)
@@ -54,7 +55,7 @@ export function Invoices() {
     if (files.length) upload.mutate(files)
   }
 
-  const all = q.data ?? []
+  const all = (q.data ?? []).filter((i) => (i.direction ?? 'in') === dir)
   const open = all.filter((i) => i.status === 'open')
   const overdue = open.filter((i) => i.overdue)
   const drafts = all.filter((i) => i.status === 'draft')
@@ -67,13 +68,22 @@ export function Invoices() {
 
   return (
     <div className="space-y-4">
-      <PageTitle actions={<button className="btn-secondary" onClick={() => setCreating(true)}><FilePlus2 className="h-4 w-4" /> {t('inv_enter')}</button>}>
+      <PageTitle actions={<button className="btn-secondary" onClick={() => setCreating(true)}><FilePlus2 className="h-4 w-4" /> {t(dir === 'out' ? 'inv_new_sent' : 'inv_enter')}</button>}>
         {t('nav_invoices')}
       </PageTitle>
 
+      <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+        {(['in', 'out'] as const).map((d) => (
+          <button key={d} className={d === dir ? 'flex-1 rounded-lg bg-white py-1.5 text-sm font-medium shadow-sm dark:bg-slate-900' : 'flex-1 rounded-lg py-1.5 text-sm text-slate-500'}
+            onClick={() => { const n = new URLSearchParams(sp); n.set('dir', d); n.delete('tab'); setSp(n, { replace: true }) }}>
+            {t(d === 'in' ? 'inv_dir_in' : 'inv_dir_out')}
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-3 gap-3">
         <div className="card p-3 md:p-4">
-          <div className="text-xs text-slate-500">{t('inv_to_pay')}</div>
+          <div className="text-xs text-slate-500">{t(dir === 'out' ? 'inv_to_receive' : 'inv_to_pay')}</div>
           <Money value={openTotal} className="text-lg font-semibold md:text-xl" />
           <div className="text-xs text-slate-500">{t('n_invoices', { n: open.length })}</div>
         </div>
@@ -88,7 +98,7 @@ export function Invoices() {
         </div>
       </div>
 
-      <div className="card space-y-3 p-4">
+      {dir === 'in' && <div className="card space-y-3 p-4">
         <p className="text-sm text-slate-500">{t('inv_help')}</p>
         {me.data && !me.data.features.vision && <p className="text-sm text-amber-700">{t('no_vision')}</p>}
         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} />
@@ -97,7 +107,7 @@ export function Invoices() {
           <button className="btn-primary py-3" onClick={() => camRef.current?.click()} disabled={upload.isPending}><Camera className="h-5 w-5" /> {t('take_photo')}</button>
           <button className="btn-secondary py-3" onClick={() => fileRef.current?.click()} disabled={upload.isPending}><Upload className="h-5 w-5" /> {t('inv_upload')}</button>
         </div>
-      </div>
+      </div>}
 
       <Chips
         value={tab}
@@ -111,14 +121,15 @@ export function Invoices() {
         ]}
       />
 
-      {q.isLoading ? <Spinner /> : !items.length ? <Empty>{tab === 'todo' ? t('inv_none_open') : '—'}</Empty> : (
+      {q.isLoading ? <Spinner /> : !items.length ? <Empty>{tab === 'todo' ? t(dir === 'out' ? 'inv_none_sent' : 'inv_none_open') : '—'}</Empty> : (
         <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
           {items.map((i) => <InvoiceRow key={i.id} inv={i} onClick={() => setParam('open', String(i.id))} />)}
         </div>
       )}
 
       <InvoiceSheet id={openId} onClose={() => setParam('open', null)} />
-      <NewInvoiceSheet open={creating} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setParam('open', String(id)) }} />
+      <NewInvoiceSheet open={creating && dir === 'in'} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setParam('open', String(id)) }} />
+      <NewSentInvoiceSheet open={creating && dir === 'out'} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setParam('open', String(id)) }} />
     </div>
   )
 }
