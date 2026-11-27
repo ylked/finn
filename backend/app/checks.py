@@ -9,7 +9,10 @@ For each account with imported statements:
 - entries on the account that no statement line backs, within the period the statements cover
   (typed by hand, from a receipt, half of a transfer classified elsewhere): each comes with the
   statement line that probably is the same movement, when there is one;
-- entries after the last statement, waiting for the next import (normal, informational).
+- entries in transit, waiting for the next import (normal, informational): dated after the last
+  statement, or a few days before its end and not yet on it (a card payment reaches the bank a few
+  days later). The books balance minus these agrees with the statement, as in any bank
+  reconciliation; an entry still missing once later statements cover it becomes a problem.
 """
 
 from __future__ import annotations
@@ -50,6 +53,56 @@ def _tx_brief(tx: Transaction, amount: Decimal, sign: int) -> dict:
             "amount": sign * amount, "source": tx.source, "state": tx.state}
 
 
+def _duplicate(db: Session, acc: Account, ln: JournalLine, tx: Transaction, tol: int):
+    """The statement line, already booked as another entry, that is probably the same movement as ``ln``."""
+    return db.execute(
+        select(BankEntry, JournalLine)
+        .join(JournalLine, JournalLine.bank_entry_id == BankEntry.id)
+        .where(BankEntry.account_id == acc.id, BankEntry.amount == ln.amount,
+               BankEntry.booking_date.between(tx.date - dt.timedelta(days=tol), tx.date + dt.timedelta(days=tol)),
+               JournalLine.transaction_id != tx.id)
+        .order_by(func.abs(BankEntry.booking_date - tx.date))
+        .limit(1)
+    ).first()
+
+
+def _unbacked_lines(acc: Account):
+    """Lines on ``acc`` that no statement line backs and that should be on a statement."""
+    return (
+        select(JournalLine, Transaction)
+        .join(Transaction)
+        .where(JournalLine.account_id == acc.id, JournalLine.bank_entry_id.is_(None), Transaction.source != "opening",
+               Transaction.off_statement.is_(False))
+        .order_by(Transaction.date, Transaction.id)
+    )
+
+
+def last_statement_date(db: Session, acc: Account) -> dt.date | None:
+    return db.scalar(select(func.max(ImportBatch.to_date)).where(ImportBatch.account_id == acc.id))
+
+
+def in_transit(db: Session, ledger: Ledger, acc: Account) -> dict[int, tuple[dt.date, Decimal]]:
+    """Entries the statements cannot show yet, by line id: (date, amount as booked).
+
+    Dated after the last statement, or within the matching window before its end (the bank books a
+    card payment a few days after the purchase) without being a duplicate of a statement line."""
+    last = last_statement_date(db, acc)
+    if last is None:
+        return {}
+    tol = int(get_setting(ledger, "match_tolerance_days", 7))
+    out = {}
+    for ln, tx in db.execute(_unbacked_lines(acc).where(Transaction.date > last - dt.timedelta(days=tol))):
+        if tx.date > last or _duplicate(db, acc, ln, tx, tol) is None:
+            out[ln.id] = (tx.date, ln.amount)
+    return out
+
+
+def transit_total(acc: Account, transit: dict[int, tuple[dt.date, Decimal]], at: dt.date) -> Decimal:
+    """In-transit amount up to ``at``, in the account's natural sign (as ``reconciliation`` balances)."""
+    raw = sum((a for d, a in transit.values() if d <= at), Decimal(0))
+    return raw if acc.type in ("asset", "expense") else -raw
+
+
 def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> dict:
     batches = list(db.scalars(select(ImportBatch).where(ImportBatch.account_id == acc.id)))
     first = min((b.from_date for b in batches if b.from_date), default=None)
@@ -60,14 +113,18 @@ def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> 
     sign = 1 if acc.type in ("asset", "expense") else -1
     tol = int(get_setting(ledger, "match_tolerance_days", 7))
 
+    transit = in_transit(db, ledger, acc)
     balance = None
     if closing_batch is not None:
         rec = reconciliation(db, acc, closing_batch.to_date)
+        moving = transit_total(acc, transit, closing_batch.to_date)
         balance = {
             "date": closing_batch.to_date,
             "statement": closing_batch.closing_balance,
             "books": rec["ledger_balance"],
-            "difference": rec["ledger_balance"] - closing_batch.closing_balance,
+            "in_transit": moving,
+            # books minus what is in transit vs the statement: anything left is a real difference
+            "difference": rec["ledger_balance"] - moving - closing_batch.closing_balance,
             # the imported lines themselves add up to the closing balance (else lines or the opening balance are missing)
             "lines_complete": rec["statement_balance"] == closing_batch.closing_balance,
         }
@@ -81,31 +138,15 @@ def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> 
 
     # lines on this account with no statement line behind them
     start = max(d for d in (first, acc.opening_date) if d) if (first or acc.opening_date) else None
-    q = (
-        select(JournalLine, Transaction)
-        .join(Transaction)
-        .where(JournalLine.account_id == acc.id, JournalLine.bank_entry_id.is_(None), Transaction.source != "opening",
-               Transaction.off_statement.is_(False))
-        .order_by(Transaction.date)
-    )
     unbacked, waiting = [], []
-    for ln, tx in db.execute(q):
+    for ln, tx in db.execute(_unbacked_lines(acc)):
         if start and tx.date < start:
             continue
         item = _tx_brief(tx, ln.amount, sign) | {"line_id": ln.id}
-        if last and tx.date > last:
+        if ln.id in transit:
             waiting.append(item)
             continue
-        # the statement line that is probably this same movement (booked as its own entry)
-        cand = db.execute(
-            select(BankEntry, JournalLine)
-            .join(JournalLine, JournalLine.bank_entry_id == BankEntry.id)
-            .where(BankEntry.account_id == acc.id, BankEntry.amount == ln.amount,
-                   BankEntry.booking_date.between(tx.date - dt.timedelta(days=tol), tx.date + dt.timedelta(days=tol)),
-                   JournalLine.transaction_id != tx.id)
-            .order_by(func.abs(BankEntry.booking_date - tx.date))
-            .limit(1)
-        ).first()
+        cand = _duplicate(db, acc, ln, tx, tol)
         if cand:
             be, other = cand
             ot = other.transaction

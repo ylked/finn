@@ -15,21 +15,21 @@ import { AccountCard, problems, useChecks } from './Checks'
 // ------------------------------------------------------------------ types
 interface TxBrief { id: number; date: string; description: string; counterparty: string | null; state: string; source: string; off_statement: boolean; accounts: string[]; receipts: number }
 interface StmtLine { entry_id: number; date: string; amount: string; description: string; counterparty: string | null; transaction: TxBrief | null; line_id: number | null; standalone: boolean; candidates: (TxBrief & { line_id: number })[] }
-interface BookLine extends TxBrief { line_id: number; amount: string; candidates: { entry_id: number; date: string; description: string; booked_as: TxBrief | null }[] }
+interface BookLine extends TxBrief { line_id: number; amount: string; in_transit: boolean; candidates: { entry_id: number; date: string; description: string; booked_as: TxBrief | null }[] }
 interface Rec {
   account: { id: number; code: string; name: string; kind: string; type: string; reconciled_until: string | null }
   start: string; end: string; statement_until: string | null; has_balance: boolean; covered_until: string | null
   opening: { statement: string | null; books: string }
-  closing: { statement: string | null; books: string | null; difference: string | null }
+  closing: { statement: string | null; books: string | null; difference: string | null; in_transit: string }
   statement: StmtLine[]; books: BookLine[]; todo: number
 }
 interface Month {
   month: string; start: string; end: string; covered_until: string | null; complete: boolean; lines: number; money_in: string; money_out: string
-  unbooked: number; unbacked: number; opening: string | null; closing: string | null; books: string; difference: string | null
+  unbooked: number; unbacked: number; opening: string | null; closing: string | null; books: string; difference: string | null; in_transit: string
   gaps: { after: string; before: string; missing_amount: string | null }[]; files: { id: number; filename: string; from_date: string; to_date: string; lines: number }[]; reconciled: boolean
 }
 interface Statements { account_id: number; has_balance: boolean; first_date: string; last_date: string; reconciled_until: string | null; months: Month[] }
-interface RegRow { line_id: number; transaction_id: number; date: string; entry_date: string; description: string; counterparty: string | null; source: string; state: string; accounts: string[]; amount: string; balance: string; on_statement: boolean; off_statement: boolean }
+interface RegRow { line_id: number; transaction_id: number; date: string; entry_date: string; description: string; counterparty: string | null; source: string; state: string; accounts: string[]; amount: string; balance: string; on_statement: boolean; off_statement: boolean; in_transit: boolean }
 interface Register { opening_difference: string; rows: RegRow[]; days: { date: string; statement: string; books: string; difference: string }[]; first_difference: string | null; has_balance: boolean; opening: string }
 
 // ------------------------------------------------------------------ helpers
@@ -312,6 +312,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
             : r.todo ? t('rec_todo', { n: r.todo }) : <span className="text-emerald-700 dark:text-emerald-400">{t('rec_month_ok')}</span>}
           {r.covered_until && r.statement_until && r.covered_until < r.statement_until && <> · <span className="text-red-600">{t('rec_month_partial', { d: fmtDate(r.covered_until, locale) })}</span></>}
           {!r.statement_until && <> · {t('rec_month_missing')}</>}
+          {num(r.closing.in_transit) !== 0 && <> · {t('rec_in_transit_total', { v: money(r.closing.in_transit) })}</>}
           {Math.abs(carried) > 0.005 && <> · <span className="text-amber-700 dark:text-amber-400">{t('rec_carried', { v: money(carried) })}</span></>}
         </div>
       </div>
@@ -386,10 +387,11 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
             <div className="space-y-2">
               {openBooks.map((x) => {
                 const future = r.statement_until && x.date > r.statement_until
+                const waiting = future || x.in_transit
                 return (
-                  <Row key={x.line_id} selected={selB === x.line_id} tone={future ? 'gray' : 'red'} onSelect={() => setSelB(selB === x.line_id ? null : x.line_id)}
+                  <Row key={x.line_id} selected={selB === x.line_id} tone={waiting ? 'gray' : 'red'} onSelect={() => setSelB(selB === x.line_id ? null : x.line_id)}
                     date={x.date} title={x.description} amount={x.amount} onOpen={() => onOpen(x.id)}
-                    sub={`${t(`source_${x.source}` as 'source_bank')} · ${x.accounts.join(', ') || '—'}${future ? ` · ${t('rec_waiting')}` : ''}`}>
+                    sub={`${t(`source_${x.source}` as 'source_bank')} · ${x.accounts.join(', ') || '—'}${future ? ` · ${t('rec_waiting')}` : x.in_transit ? ` · ${t('rec_in_transit')}` : ''}`}>
                     {x.candidates.map((c) => (
                       <button key={c.entry_id} className="btn-primary px-2.5 py-1 text-xs" disabled={busy || !!locked} title={c.booked_as ? t('checks_merge_help') : undefined}
                         onClick={() => link.mutate({ entry: c.entry_id, line: x.line_id })}>
@@ -488,7 +490,7 @@ function RegisterView({ accountId, month, onOpen }: { accountId: number; month: 
                   <td className="max-w-[18rem] px-3 py-1.5">
                     <button className="block w-full truncate text-left hover:underline" onClick={() => onOpen(row.transaction_id)}>{row.counterparty || row.description}</button>
                     <span className="flex items-center gap-1 truncate text-xs text-slate-500">
-                      {row.on_statement ? <Link2 className="h-3 w-3 text-sky-600" /> : row.off_statement ? <CircleDashed className="h-3 w-3" /> : row.source !== 'opening' ? <AlertTriangle className="h-3 w-3 text-red-500" /> : null}
+                      {row.on_statement ? <Link2 className="h-3 w-3 text-sky-600" /> : row.off_statement || row.in_transit ? <CircleDashed className="h-3 w-3" /> : row.source !== 'opening' ? <AlertTriangle className="h-3 w-3 text-red-500" /> : null}
                       {row.accounts.join(', ')}
                     </span>
                   </td>

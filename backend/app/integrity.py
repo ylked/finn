@@ -72,7 +72,8 @@ def unbooked_statement_lines(db: Session, ledger_id: int) -> list[dict]:
 
 @check
 def statement_does_not_add_up(db: Session, ledger_id: int) -> list[dict]:
-    """A statement file with balances: opening + its lines = closing. Otherwise lines were lost or misread."""
+    """A statement file with balances: opening + its lines = closing. Otherwise lines were lost or misread.
+    Balances are in the account's natural sign (a card's: what is owed), lines as the holder sees them."""
     return [
         {"check": "statement_does_not_add_up", "severity": "error", "batch_id": r["id"], "account_id": r["account_id"],
          "message": f"{r['code']} fichier «{r['filename']}» {r['from_date']}–{r['to_date']} : solde initial {r['opening_balance']} "
@@ -80,7 +81,8 @@ def statement_does_not_add_up(db: Session, ledger_id: int) -> list[dict]:
                     "/ statement file does not add up"}
         for r in _rows(db, """
             SELECT b.id, b.account_id, a.code, b.filename, b.from_date, b.to_date, b.opening_balance, b.closing_balance,
-                   coalesce((SELECT sum(amount) FROM bank_entries WHERE batch_id = b.id), 0) s
+                   (CASE WHEN a.type IN ('asset', 'expense') THEN 1 ELSE -1 END)
+                   * coalesce((SELECT sum(amount) FROM bank_entries WHERE batch_id = b.id), 0) s
             FROM import_batches b JOIN accounts a ON a.id = b.account_id
             WHERE b.ledger_id = :l AND b.opening_balance IS NOT NULL AND b.closing_balance IS NOT NULL""", l=ledger_id)
         if r["opening_balance"] + r["s"] != r["closing_balance"]

@@ -204,6 +204,7 @@ export interface CsvMapping {
   orig_amount_column?: string | null
   orig_currency_column?: string | null
   reference_column?: string | null
+  balance_column?: string | null
 }
 
 export interface CsvProfile { id: number; name: string; config: CsvMapping }

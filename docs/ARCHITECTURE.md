@@ -82,6 +82,20 @@ statement lines and entries:
 4. each new line is linked to an existing unreconciled line of the same account and amount close
    in date (a manual entry, or the other half of a transfer), else gets its own entry to classify.
 
+Statement balances (camt, or a CSV's balance column) are stored per file in the account's natural
+sign (a card's: what is owed). A CSV balance column also shows where a row is missing: each balance
+must follow from the previous one plus the rows between.
+
+## Reconciliation
+
+`checks.py` compares books and statements per account. An entry on the account that no statement
+line backs is *in transit* (`checks.in_transit`) when it is dated after the last statement, or
+within the matching window (`match_tolerance_days`) before its end and is not a probable duplicate
+of a booked statement line: a card payment reaches the bank days later. As in any bank
+reconciliation, books − in transit = statement; the difference shown is what is left. Once a later
+statement covers its date, an entry still missing is a problem. Closing a period still requires
+every entry up to that date to be on a statement.
+
 ## Tests
 
 - `tests/conftest.py` runs `app/integrity.py` after every test: any broken rule fails the test.

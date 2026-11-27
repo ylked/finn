@@ -14,17 +14,33 @@ import json
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from ..accounting import AccountingError, LineIn, create_transaction, get_setting, set_opening_balance, suspense_account
+from ..accounting import (
+    AccountingError,
+    LineIn,
+    create_transaction,
+    get_setting,
+    set_opening_balance,
+    suspense_account,
+)
 from ..config import get_settings
 from ..history import mark
 from ..importers.camt053 import ParsedEntry, ParsedStatement
 from ..matching import find_line_match
-from ..models import Account, BankEntry, ImportBatch, Invoice, JournalLine, Ledger, Transaction
+from ..models import (
+    Account,
+    BankEntry,
+    ImportBatch,
+    Invoice,
+    JournalLine,
+    Ledger,
+    Transaction,
+)
 from . import entries
 from .errors import Conflict, NotFound
 
@@ -277,13 +293,24 @@ def merge_transfer(db: Session, tx: Transaction) -> list[int]:
 # ----------------------------------------------------------------------------- import
 def import_statement(db: Session, ledger: Ledger, account: Account, *, kind: str, filename: str, file_hash: str,
                      rows: list[ParsedEntry], statement: ParsedStatement | None = None,
+                     balances: tuple[Decimal | None, Decimal | None] | None = None,
                      user_id: int | None = None) -> ImportResult:
     """Store the rows of a parsed file as statement lines and book them. The same file again only adds
-    the rows an earlier import missed (e.g. after an importer fix)."""
+    the rows an earlier import missed (e.g. after an importer fix).
+
+    ``balances``: (opening, closing) of a file without statement (a CSV with a balance column), seen
+    from the holder like the rows (+ money in)."""
+    if statement is not None:
+        balances = (statement.opening_balance, statement.closing_balance)
+    natural = 1 if account.type in ("asset", "expense") else -1  # a card's balance is what is owed
+    opening, closing = ((natural * v if v is not None else None) for v in (balances or (None, None)))
     prior = db.scalar(select(ImportBatch).where(ImportBatch.ledger_id == ledger.id, ImportBatch.file_sha256 == file_hash))
     if prior is not None:
         if statement is not None or prior.account_id != account.id:
             raise DuplicateFile(filename)
+        filled = closing is not None and prior.closing_balance is None
+        if filled:  # the same file read again with its balance column
+            prior.opening_balance, prior.closing_balance = opening, closing
         known = Counter(json.dumps(r, sort_keys=True) for r in db.scalars(select(BankEntry.raw).where(BankEntry.batch_id == prior.id)))
         missing, dup, zero = [], 0, 0
         for e in rows:
@@ -295,7 +322,7 @@ def import_statement(db: Session, ledger: Ledger, account: Account, *, kind: str
                 missing.append(e)
             else:
                 zero += 1
-        if not missing:
+        if not missing and not filled:
             raise DuplicateFile(filename)
         res = ImportResult(prior.id, account.id, filename, total=len(rows), duplicates=dup, zero=zero)
         return _add_rows(db, ledger, account, prior, missing, filename, user_id, res=res, added=True)
@@ -304,8 +331,7 @@ def import_statement(db: Session, ledger: Ledger, account: Account, *, kind: str
         statement_id=statement.statement_id if statement else None,
         from_date=statement.from_date if statement else min((e.booking_date for e in rows), default=None),
         to_date=statement.to_date if statement else max((e.booking_date for e in rows), default=None),
-        opening_balance=statement.opening_balance if statement else None,
-        closing_balance=statement.closing_balance if statement else None, created_by=user_id,
+        opening_balance=opening, closing_balance=closing, created_by=user_id,
     )
     db.add(batch)
     db.flush()

@@ -249,7 +249,7 @@ def test_undo_is_not_offered_when_the_statement_line_is_gone(client, accounts):
 
 
 def test_changing_the_bank_date_setting_is_recorded(client, accounts):
-    bank = _import(client, accounts)
+    _import(client, accounts)
     r = client.patch("/api/ledger", json={"settings": {"bank_date": "booking"}}).json()
     assert r["redated"] >= 1
     redated = [e for e in client.get("/api/history").json() if e["action"] == "changed" and "date" in e["summary"]]
