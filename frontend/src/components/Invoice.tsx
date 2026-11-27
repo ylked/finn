@@ -6,7 +6,7 @@ import { api, qs } from '../lib/api'
 import { fmtDate, money, num, today } from '../lib/format'
 import { useAccounts, useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
-import type { Account, DocKind, Invoice, QrBill, Transaction } from '../lib/types'
+import type { Account, DocKind, Invoice, OpenItems, QrBill, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
 import { DocList, isImage } from './Docs'
 import { MerchantLogo } from './Merchant'
@@ -145,71 +145,113 @@ export function NewInvoiceSheet({ open, onClose, onCreated }: { open: boolean; o
   )
 }
 
-type SentForm = { party_account_id: number | null; amount: string; description: string; account_id: number | null; issue_date: string; due_date: string }
+type SentForm = { description: string; issue_date: string; due_date: string }
 
-const toSent = (inv?: Invoice | null): SentForm => ({
-  party_account_id: inv?.party?.id ?? null, amount: inv?.amount != null ? num(inv.amount).toFixed(2) : '', description: inv?.description ?? '',
-  account_id: inv?.account_id ?? null, issue_date: inv?.issue_date ?? today(), due_date: inv?.due_date ?? '',
-})
-const sentPayload = (f: SentForm) => ({
-  direction: 'out', party_account_id: f.party_account_id, amount: f.amount ? f.amount.replace(',', '.').replace(/[' ]/g, '') : null,
-  description: f.description || null, account_id: f.account_id, issue_date: f.issue_date || null, due_date: f.due_date || null,
-})
+const toSent = (inv?: Invoice | null): SentForm => ({ description: inv?.description ?? '', issue_date: inv?.issue_date ?? today(), due_date: inv?.due_date ?? '' })
+const sentPayload = (f: SentForm) => ({ description: f.description || null, issue_date: f.issue_date || null, due_date: f.due_date || null })
 
-function SentFields({ f, set, locked = false }: { f: SentForm; set: (p: Partial<SentForm>) => void; locked?: boolean }) {
+function SentFields({ f, set }: { f: SentForm; set: (p: Partial<SentForm>) => void }) {
   const { t } = useI18n()
-  const toast = useToast()
-  const refresh = useRefreshLedger()
-  const [adding, setAdding] = useState<string | null>(null)
-  const add = useMutation({
-    mutationFn: (name: string) => api.post<Account>('/api/accounts/persons', { name, owed_to_me: true }),
-    onSuccess: (a) => { refresh(); set({ party_account_id: a.id }); setAdding(null) },
-    onError: (e) => toast(String((e as Error).message), 'error'),
-  })
   return (
     <div className="grid grid-cols-2 gap-3">
-      <Field label={t('inv_client')} className="col-span-2">
-        {adding == null ? (
-          <div className="flex gap-2">
-            <AccountPicker className="min-w-0 flex-1" value={f.party_account_id} onChange={(id) => set({ party_account_id: id })} kinds={['receivable']} disabled={locked} />
-            {!locked && <button className="btn-secondary px-3" title={t('inv_client_new')} aria-label={t('inv_client_new')} onClick={() => setAdding('')}><UserPlus className="h-4 w-4" /></button>}
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <input className="input min-w-0 flex-1" autoFocus placeholder={t('inv_client_name')} value={adding} onChange={(e) => setAdding(e.target.value)} />
-            <button className="btn-primary px-3" disabled={!adding.trim() || add.isPending} onClick={() => add.mutate(adding.trim())}>{t('add')}</button>
-            <button className="btn-ghost px-2" onClick={() => setAdding(null)}>{t('cancel')}</button>
-          </div>
-        )}
-        {locked && <p className="mt-1 text-xs text-slate-500">{t('inv_client_locked')}</p>}
-      </Field>
-      <Field label={t('inv_description')} className="col-span-2"><input className="input" value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
-      <Field label={t('amount')}><input inputMode="decimal" className="input text-right tnum" value={f.amount} onChange={(e) => set({ amount: e.target.value })} /></Field>
-      <Field label={t('inv_income_account')}><AccountPicker value={f.account_id} onChange={(id) => set({ account_id: id })} types={['income']} placeholder={t('inv_income_default')} /></Field>
+      <Field label={t('inv_subject')} className="col-span-2"><input className="input" placeholder={t('inv_subject_hint')} value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
       <Field label={t('inv_issue_date')}><input type="date" className="input" value={f.issue_date} onChange={(e) => set({ issue_date: e.target.value })} /></Field>
-      <Field label={t('inv_due_date')}><input type="date" className="input" value={f.due_date} placeholder={t('inv_due_default')} onChange={(e) => set({ due_date: e.target.value })} /></Field>
+      <Field label={t('inv_due_date')}><input type="date" className="input" value={f.due_date} onChange={(e) => set({ due_date: e.target.value })} /></Field>
     </div>
   )
 }
 
-/** A new invoice to a client: numbered, with its QR-bill. */
-export function NewSentInvoiceSheet({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: number) => void }) {
-  const { t } = useI18n()
+/** The entries an invoice sent asks to be paid for. */
+function SentItems({ items }: { items: NonNullable<Invoice['items']> }) {
+  const { locale } = useI18n()
+  return (
+    <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
+      {items.map((i) => (
+        <div key={i.line_id} className="flex items-center gap-2 px-3 py-2 text-sm">
+          <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(i.date, locale).slice(0, 5)}</span>
+          <span className="min-w-0 flex-1 truncate">{i.description}{i.memo && <span className="text-slate-500"> · {i.memo}</span>}</span>
+          <Money value={i.amount} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** An invoice asking a person for entries already on their account (advances made for them). */
+export function NewSentInvoiceSheet({ open, onClose, onCreated, initial }: {
+  open: boolean; onClose: () => void; onCreated: (id: number) => void; initial?: { party: number; lineIds: number[] } | null
+}) {
+  const { t, locale } = useI18n()
   const toast = useToast()
   const refresh = useRefreshInvoices()
+  const refreshLedger = useRefreshLedger()
+  const [party, setParty] = useState<number | null>(null)
+  const [picked, setPicked] = useState<Set<number>>(new Set())
   const [f, setF] = useState<SentForm>(toSent())
-  useEffect(() => { if (open) setF(toSent()) }, [open])
+  const [adding, setAdding] = useState<string | null>(null)
+  useEffect(() => {
+    if (open) { setParty(initial?.party ?? null); setPicked(new Set(initial?.lineIds ?? [])); setF(toSent()); setAdding(null) }
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const items = useQuery({ queryKey: ['open-items', party], queryFn: () => api.get<OpenItems>(`/api/open-items/${party}`), enabled: open && party != null })
+  // what they owe and is not invoiced or settled yet
+  // (on a liability account, what they owe me shows negative)
+  const sign = items.data?.account.type === 'liability' ? -1 : 1
+  const owed = (items.data?.open ?? []).filter((l) => num(l.amount) * sign > 0)
+  useEffect(() => {
+    if (!initial && items.data) setPicked(new Set(owed.map((l) => l.line_id)))
+  }, [items.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const total = owed.filter((l) => picked.has(l.line_id)).reduce((s, l) => s + Math.abs(num(l.amount)), 0)
+  const add = useMutation({
+    mutationFn: (name: string) => api.post<Account>('/api/accounts/persons', { name, owed_to_me: true }),
+    onSuccess: (a) => { refreshLedger(); setParty(a.id); setAdding(null) },
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
   const create = useMutation({
-    mutationFn: () => api.post<Invoice>('/api/invoices', sentPayload(f)),
+    mutationFn: () => api.post<Invoice>('/api/invoices', { direction: 'out', party_account_id: party, line_ids: [...picked], ...sentPayload(f) }),
     onSuccess: (inv) => { refresh(); onCreated(inv.id) },
     onError: (e) => toast(String((e as Error).message), 'error'),
   })
+  const toggle = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   return (
     <Sheet open={open} onClose={onClose} title={t('inv_new_sent')}>
       <div className="space-y-4">
+        <Field label={t('inv_client')}>
+          {adding == null ? (
+            <div className="flex gap-2">
+              <AccountPicker className="min-w-0 flex-1" value={party} onChange={(id) => { setParty(id); setPicked(new Set()) }} kinds={['receivable']} />
+              <button className="btn-secondary px-3" title={t('inv_client_new')} aria-label={t('inv_client_new')} onClick={() => setAdding('')}><UserPlus className="h-4 w-4" /></button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <input className="input min-w-0 flex-1" autoFocus placeholder={t('inv_client_name')} value={adding} onChange={(e) => setAdding(e.target.value)} />
+              <button className="btn-primary px-3" disabled={!adding.trim() || add.isPending} onClick={() => add.mutate(adding.trim())}>{t('add')}</button>
+              <button className="btn-ghost px-2" onClick={() => setAdding(null)}>{t('cancel')}</button>
+            </div>
+          )}
+        </Field>
+        {party != null && (
+          <div className="space-y-2">
+            <div className="label mb-0">{t('inv_items')}</div>
+            {items.isLoading ? <Spinner /> : !owed.length ? <p className="text-sm text-slate-500">{t('inv_items_none')}</p> : (
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
+                {owed.map((l) => (
+                  <label key={l.line_id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                    <input type="checkbox" className="accent-brand-700" checked={picked.has(l.line_id)} onChange={() => toggle(l.line_id)} />
+                    <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(l.date, locale).slice(0, 5)}</span>
+                    <span className="min-w-0 flex-1 truncate">{l.description}{l.memo && <span className="text-slate-500"> · {l.memo}</span>}</span>
+                    <Money value={l.amount} />
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-slate-500">{t('inv_items_help')}</p>
+          </div>
+        )}
         <SentFields f={f} set={(p) => setF((x) => ({ ...x, ...p }))} />
         <p className="text-xs text-slate-500">{t('inv_sent_help')} <Link to="/settings" className="underline">{t('inv_settings_link')}</Link></p>
-        <button className="btn-primary w-full" disabled={!f.party_account_id || !f.amount || create.isPending} onClick={() => create.mutate()}>{t('inv_create_sent')}</button>
+        <button className="btn-primary w-full" disabled={party == null || !picked.size || create.isPending} onClick={() => create.mutate()}>
+          {t('inv_create_sent')}{picked.size > 0 && <> · {money(total)}</>}
+        </button>
       </div>
     </Sheet>
   )
@@ -322,7 +364,9 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                   <div><div className="text-xs text-slate-500">{t('inv_number')}</div><span className="font-mono">{inv.number}</span></div>
                   <div><div className="text-xs text-slate-500">{t('inv_reference')}</div><span className="break-all font-mono text-xs">{inv.reference}</span></div>
                 </div>
-                <SentFields f={sf} set={(p) => setSf((x) => ({ ...x, ...p }))} locked={!!inv.payments?.length} />
+                <div className="text-sm">{t('inv_client')} : <Link className="font-medium underline" to={`/open-items?account=${inv.party?.id}`}>{inv.party?.name}</Link></div>
+                {inv.items && <SentItems items={inv.items} />}
+                <SentFields f={sf} set={(p) => setSf((x) => ({ ...x, ...p }))} />
               </>
             ) : <InvoiceFields f={f} split={inv.split} set={(p) => setF((x) => ({ ...x, ...p }))} />}
             <div className="flex flex-wrap gap-2">
@@ -333,7 +377,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
             </div>
             {inv.status === 'draft' && <p className="text-xs text-slate-500">{t('inv_booking_help')}</p>}
 
-            {inv.transaction_id && (
+            {(inv.transaction_id || (sent && inv.status !== 'draft')) && (
               <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <div className="label mb-0">{t('inv_payments')}</div>
                 {inv.payments?.length ? (

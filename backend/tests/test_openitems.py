@@ -12,7 +12,7 @@ D = Decimal
 QR_IBAN = "CH4431999123000889012"  # the QR-IBAN of the Swiss implementation guidelines' examples
 IBAN = "CH9300762011623852957"
 CREDITOR = {"name": "Nima Test", "street": "Rue du Lac", "building": "12", "postcode": "1000", "town": "Lausanne",
-            "country": "CH", "iban": QR_IBAN, "income_account_code": "3100", "due_days": 20}
+            "country": "CH", "iban": QR_IBAN, "due_days": 20}
 
 
 def _person(client, name="Alysson Bilat"):
@@ -152,72 +152,107 @@ def _receive(client, ledger_account, amount, remittance, date, payer="BILAT, ALY
         return r
 
 
-def test_invoice_sent_is_numbered_booked_and_paid_by_its_reference(client, accounts):
+def _count_tx(client):
+    return client.get("/api/transactions", params={"limit": 1}).json()["total"]
+
+
+def test_invoice_asks_a_person_for_what_is_on_their_account(client, accounts):
+    """The advances made for her are invoiced as they are: nothing is booked, no income appears."""
     a = {k: v["id"] for k, v in accounts.items()}
-    p = _person(client)
-    # settings are checked: a wrong IBAN or an unknown income account is refused
+    p, other = _person(client), _person(client, "Someone Else")
+    buy = _entry(client, "2026-11-01", "Digitec", [(a["1020"], "-137.90"), (a["4100"], "79.90"), (p, "58.00")])
+    car = _entry(client, "2026-11-18", "Voiture Europa-Park", [(a["2000"], "-67.00"), (p, "67.00")])
+    cafe = _entry(client, "2026-11-20", "Café", [(a["1020"], "-20.00"), (p, "20.00")])
+    paid = _entry(client, "2026-11-21", "TWINT", [(a["1020"], "15.00"), (p, "-15.00")])
+    elsewhere = _entry(client, "2026-11-21", "share", [(a["1020"], "-9.00"), (other, "9.00")])
+    lines = [_line(buy, p), _line(car, p)]
+    body = {"direction": "out", "party_account_id": p, "line_ids": lines, "description": "Europa-Park"}
+
+    # settings are checked; without them no invoice can be sent
     assert client.patch("/api/ledger", json={"settings": {"invoicing": {**CREDITOR, "iban": "CH00 1234"}}}).status_code == 422
-    assert client.patch("/api/ledger", json={"settings": {"invoicing": {**CREDITOR, "income_account_code": "9999"}}}).status_code == 422
-    # not configured yet: an invoice cannot be sent
-    assert client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "amount": "250"}).status_code == 422
+    assert client.post("/api/invoices", json=body).status_code == 422
     _setup(client)
 
+    # only what she owes, on her account, not already invoiced or settled
+    for bad in ([_line(paid, p)], [_line(elsewhere, other)], [_line(buy, a["1020"])]):
+        assert client.post("/api/invoices", json={**body, "line_ids": bad}).status_code == 422
+    m = client.post("/api/open-items/match", json={"line_ids": [_line(cafe, p), _line(paid, p)]}).json()
+    assert client.post("/api/invoices", json={**body, "line_ids": [_line(cafe, p)]}).status_code == 422
+    client.delete(f"/api/open-items/match/{m['match_id']}")
+
+    n_tx, before = _count_tx(client), client.get(f"/api/open-items/{p}").json()["balance"]
     year = dt.date.today().year
-    inv = client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "amount": "250.00",
-                                             "description": "Cours de guitare"}).json()
-    assert inv["number"] == f"{year}-001" and inv["direction"] == "out" and inv["status"] == "open"
-    assert qrbill.qr_reference_valid(inv["reference"]) and inv["party"]["id"] == p
+    inv = client.post("/api/invoices", json=body).json()
+    assert inv["number"] == f"{year}-001" and inv["status"] == "open" and inv["transaction_id"] is None
+    assert D(inv["amount"]) == D("125.00") and D(inv["remaining"]) == D("125.00")
+    assert [i["line_id"] for i in inv["items"]] == lines and qrbill.qr_reference_valid(inv["reference"])
     assert inv["due_date"] == str(dt.date.today() + dt.timedelta(days=20))
-    booking = client.get(f"/api/transactions/{inv['transaction_id']}").json()
-    pcode = next(v["code"] for v in client.get("/api/accounts").json() if v["id"] == p)
-    assert {ln["account_code"]: D(ln["amount"]) for ln in booking["lines"]} == {pcode: D("250.00"), "3100": D("-250.00")}
-    second = client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "amount": "40"}).json()
-    assert second["number"] == f"{year}-002"
-    # system fields of an invoice sent cannot be edited
-    client.patch(f"/api/invoices/{inv['id']}", json={"number": "X", "reference": "1"})
-    assert client.get(f"/api/invoices/{inv['id']}").json()["number"] == f"{year}-001"
+    assert _count_tx(client) == n_tx  # nothing booked
+    assert client.get(f"/api/open-items/{p}").json()["balance"] == before
+    assert all(ln["account_code"] != "3100" for ln in client.get(f"/api/transactions/{buy['id']}").json()["lines"])
+    assert client.post("/api/invoices", json={**body, "line_ids": [lines[0]]}).status_code == 422  # already invoiced
+
+    v = client.get(f"/api/open-items/{p}").json()
+    assert {x["transaction_id"] for x in v["open"]} == {cafe["id"], paid["id"]}
+    assert v["invoices"][0]["invoice_id"] == inv["id"] and D(v["invoices"][0]["open"]) == 125
+
+    # only the texts and dates of an invoice sent can change
+    client.patch(f"/api/invoices/{inv['id']}", json={"number": "X", "amount": "1", "due_date": "2027-01-31"})
+    got = client.get(f"/api/invoices/{inv['id']}").json()
+    assert got["number"] == f"{year}-001" and D(got["amount"]) == 125 and got["due_date"] == "2027-01-31"
+
+    # its amount follows the entries it bills
+    r = client.put(f"/api/transactions/{buy['id']}", json={"date": "2026-11-01", "description": "Digitec", "lines": [
+        {"account_id": a["1020"], "amount": "-137.90"}, {"account_id": a["4100"], "amount": "77.90"},
+        {"account_id": p, "amount": "60.00"}]})
+    assert r.status_code == 200
+    assert D(client.get(f"/api/invoices/{inv['id']}").json()["amount"]) == D("127.00")
 
     bill = client.get(f"/api/invoices/{inv['id']}/qr").json()
-    assert bill["reference_type"] == "QRR" and D(bill["amount"]) == 250 and bill["svg"].startswith("<svg")
-    assert bill["iban"].replace(" ", "") == QR_IBAN and bill["debtor"] == "Alysson Bilat"
+    assert bill["reference_type"] == "QRR" and D(bill["amount"]) == 127 and bill["debtor"] == "Alysson Bilat"
     pdf = client.get(f"/api/invoices/{inv['id']}/pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-    assert client.get("/api/invoices", params={"direction": "out"}).json()[0]["direction"] == "out"
-    assert all(i["direction"] == "in" for i in client.get("/api/invoices", params={"direction": "in"}).json())
 
-    # a partial payment carrying the reference is recognised on import
+    # payments carrying the reference are recognised on import, a partial one included
     today = dt.date.today()
-    r = _receive(client, a["1020"], "100.00", f"Ref {inv['reference']}", today)
-    assert r.new == 1
+    _receive(client, a["1020"], "100.00", f"Ref {inv['reference']}", today)
     inv = client.get(f"/api/invoices/{inv['id']}").json()
-    assert inv["status"] == "open" and D(inv["remaining"]) == 150 and len(inv["payments"]) == 1
-    assert D(client.get(f"/api/invoices/{inv['id']}/qr").json()["amount"]) == 150  # the QR asks for the rest
-    _receive(client, a["1020"], "150.00", f"Ref {inv['reference']}", today)
+    assert inv["status"] == "open" and D(inv["remaining"]) == 27 and len(inv["payments"]) == 1
+    assert D(client.get(f"/api/invoices/{inv['id']}/qr").json()["amount"]) == 27  # the QR asks for the rest
+    _receive(client, a["1020"], "27.00", f"Ref {inv['reference']}", today)
     inv = client.get(f"/api/invoices/{inv['id']}").json()
     assert inv["status"] == "paid" and D(inv["remaining"]) == 0
+    item = client.get(f"/api/open-items/{p}").json()["invoices"][0]
+    assert item["status"] == "paid" and len(item["lines"]) == 4 and D(item["open"]) == 0
 
-    # the client's open items: the invoice, settled by its two payments
-    v = client.get(f"/api/open-items/{p}").json()
-    item = next(i for i in v["invoices"] if i["invoice_id"] == inv["id"])
-    assert item["status"] == "paid" and len(item["lines"]) == 3 and D(item["open"]) == 0
-    assert D(v["balance"]) == 40  # the second invoice
-
-    # without the reference: someone else paying that amount is left to classify; the client paying
-    # exactly what the invoice asks is recognised (as for bills to pay: amount and name, one invoice fits)
-    _receive(client, a["1020"], "40.00", "merci", today, payer="Someone Else")
-    assert client.get(f"/api/invoices/{second['id']}").json()["status"] == "open"
-    _receive(client, a["1020"], "40.00", "merci!", today)
-    assert client.get(f"/api/invoices/{second['id']}").json()["status"] == "paid"
+    # deleting an invoice puts its entries back among the open items
+    second = client.post("/api/invoices", json={**body, "line_ids": [_line(cafe, p)]}).json()
+    assert second["number"] == f"{year}-002"
+    assert client.delete(f"/api/invoices/{second['id']}").status_code == 200
+    assert cafe["id"] in {x["transaction_id"] for x in client.get(f"/api/open-items/{p}").json()["open"]}
 
 
 def test_plain_iban_gives_a_creditor_reference(client, accounts):
+    a = {k: v["id"] for k, v in accounts.items()}
     p = _person(client)
+    share = _entry(client, "2026-11-01", "share", [(a["1020"], "-10"), (p, "10")])
     _setup(client, iban=IBAN)
-    inv = client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "amount": "10"}).json()
+    inv = client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "line_ids": [_line(share, p)]}).json()
     assert inv["reference"].startswith("RF") and qrbill.creditor_reference_valid(inv["reference"])
     assert client.get(f"/api/invoices/{inv['id']}/qr").json()["reference_type"] == "SCOR"
-    # a bill to pay cannot be matched by hand: it is settled through its invoice
-    line = next(ln["id"] for ln in client.get(f"/api/transactions/{inv['transaction_id']}").json()["lines"]
-                if ln["account_id"] == p)
-    pay = _entry(client, "2026-11-20", "paid", [(accounts["1020"]["id"], "10"), (p, "-10")])
-    assert client.post("/api/open-items/match", json={"line_ids": [line, _line(pay, p)]}).status_code == 409
+    # an invoiced entry is settled through its invoice, not matched by hand
+    pay = _entry(client, "2026-11-20", "paid", [(a["1020"], "10"), (p, "-10")])
+    assert client.post("/api/open-items/match", json={"line_ids": [_line(share, p), _line(pay, p)]}).status_code == 409
+
+
+def test_payment_received_by_hand_settles_the_invoice(client, accounts):
+    a = {k: v["id"] for k, v in accounts.items()}
+    p = _person(client)
+    share = _entry(client, "2026-11-01", "share", [(a["1020"], "-30"), (p, "30")])
+    _setup(client)
+    inv = client.post("/api/invoices", json={"direction": "out", "party_account_id": p, "line_ids": [_line(share, p)]}).json()
+    r = client.post(f"/api/invoices/{inv['id']}/pay", json={"account_id": a["1020"], "date": "2026-11-25"})
+    assert r.status_code == 200 and r.json()["status"] == "paid"
+    pay = r.json()["payments"][0]["transaction"]
+    assert {ln["account_id"]: D(ln["amount"]) for ln in pay["lines"]} == {a["1020"]: D("30"), p: D("-30")}
+    assert D(client.get(f"/api/open-items/{p}").json()["balance"]) == 0

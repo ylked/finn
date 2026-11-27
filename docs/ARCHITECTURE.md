@@ -94,9 +94,11 @@ must follow from the previous one plus the rows between.
 People, clients and suppliers have an account of kind `receivable` (a person, a client) or `payable`
 (bills to pay). Each line on such an account is an item:
 
-- **an invoice line** (`invoice_id`): an invoice's booking or one of its payments. The invoice is the
-  item; it is open until its payments cover it. A bill to pay (`direction = in`) is booked
-  expense / 2000; an invoice sent (`out`) client's account / income;
+- **an invoice line** (`invoice_id`): what an invoice bills, or one of its payments. The invoice is
+  the item; it is open until its payments cover it. A bill to pay (`direction = in`) is booked
+  expense / 2000. An invoice sent (`out`) books nothing: it asks a person for entries already on
+  their account (advances: their share of a purchase, a cost paid for them — an asset, not an
+  income); those lines carry its id and its amount is their sum;
 - **a loose line**: something owed (the share of a purchase someone owes me, a cost to be invoiced
   later) or something that pays. Lines that settle each other share a `match_id`; a match holding
   both sides and adding up to zero is closed, otherwise its remainder is still open (partial).
@@ -107,12 +109,12 @@ while the line stays on its account; undo puts back the exact links of the snaps
 (one payment = one item, or the sum of up to four items close in date, when exactly one combination
 fits) are only proposed, never applied.
 
-An invoice sent gets the year's next number (`2026-001`) and its payment reference: a QR reference
+An invoice sent is made from a person's open entries (what they owe, not invoiced or matched yet).
+It gets the year's next number (`2026-001`) and its payment reference: a QR reference
 (27 digits, mod 10) with a QR-IBAN, an ISO 11649 creditor reference (`RF…`) with a plain IBAN. The
-creditor (name, address, IBAN, default income account, terms) is the ledger setting `invoicing`,
-validated on save. On import, money in carrying the reference (or the exact amount from the client,
+creditor (name, address, IBAN, payment terms) is the ledger setting `invoicing`, validated on save. On import, money in carrying the reference (or the exact amount from the client,
 one invoice fitting) is linked to the invoice; a partial payment leaves the rest open, and the QR-bill
-then asks for the rest. The PDF (WeasyPrint) carries the standard payment part (receipt + payment
+then asks for the rest. Deleting it puts its entries back among the open items. The PDF (WeasyPrint) lists the entries and carries the standard payment part (receipt + payment
 part, 105 mm, Swiss cross on an error-correction-M code).
 
 ## Reconciliation

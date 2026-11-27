@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, FileText, Link2, Sparkles, Unlink } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, FilePlus2, FileText, Link2, Sparkles, Unlink } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { InvoiceStatus } from '../components/Invoice'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { InvoiceStatus, NewSentInvoiceSheet } from '../components/Invoice'
 import { TxSheet } from '../components/Tx'
 import { Badge, Empty, Money, PageTitle, Spinner, useToast } from '../components/ui'
 import { api } from '../lib/api'
@@ -61,6 +61,8 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
   const q = useQuery({ queryKey: ['open-items', id], queryFn: () => api.get<OpenItems>(`/api/open-items/${id}`) })
   const [sel, setSel] = useState<Set<number>>(new Set())
   const [openTx, setOpenTx] = useState<number | null>(null)
+  const [invoicing, setInvoicing] = useState<number[] | null>(null)
+  const nav = useNavigate()
   const done = () => { setSel(new Set()); qc.invalidateQueries({ queryKey: ['open-items'] }); qc.invalidateQueries({ queryKey: ['transactions'] }) }
   const err = (e: unknown) => toast(String((e as Error).message), 'error')
   const match = useMutation({ mutationFn: (ids: number[]) => api.post('/api/open-items/match', { line_ids: ids }), onSuccess: () => { toast(t('oi_matched')); done() }, onError: err })
@@ -72,6 +74,9 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
   const picked = lines.filter((l) => sel.has(l.line_id))
   const pickedSum = picked.reduce((s, l) => s + num(l.amount), 0)
   const canMatch = picked.some((l) => num(l.amount) > 0) && picked.some((l) => num(l.amount) < 0)
+  // what they owe can be invoiced to them (not on a debt account, not lines already in a match)
+  const owedSign = d.account.type === 'liability' ? -1 : 1
+  const canInvoice = d.account.kind === 'receivable' && picked.length > 0 && picked.every((l) => num(l.amount) * owedSign > 0 && d.open.some((o) => o.line_id === l.line_id))
   const toggle = (lid: number) => setSel((s) => { const n = new Set(s); if (n.has(lid)) n.delete(lid); else n.add(lid); return n })
   const busy = match.isPending || unmatch.isPending
 
@@ -104,7 +109,7 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
             {d.open.map((l) => <LineRow key={l.line_id} l={l} onOpen={setOpenTx} selected={sel.has(l.line_id)} onSelect={() => toggle(l.line_id)} />)}
           </div>
         )}
-        {d.open.length > 1 && <p className="text-xs text-slate-500">{t('oi_select_help')}</p>}
+        {d.open.length > 0 && <p className="text-xs text-slate-500">{t('oi_select_help')}</p>}
       </section>
 
       {d.partial.length > 0 && (
@@ -151,11 +156,15 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
       {picked.length > 0 && (
         <div className="card sticky bottom-20 z-10 flex flex-wrap items-center gap-2 p-3 text-sm ring-2 ring-brand-500 md:bottom-4">
           <span className="min-w-0 flex-1">{t('oi_selected', { n: picked.length })} · {t('oi_left')} <Money value={pickedSum} className="font-semibold" /></span>
-          <button className="btn-primary px-3 py-1.5 text-xs" disabled={!canMatch || busy} onClick={() => match.mutate(picked.map((l) => l.line_id))}><Link2 className="h-3.5 w-3.5" /> {t('oi_match')}</button>
+          {canInvoice
+            ? <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => setInvoicing(picked.map((l) => l.line_id))}><FilePlus2 className="h-3.5 w-3.5" /> {t('oi_invoice')}</button>
+            : <button className="btn-primary px-3 py-1.5 text-xs" disabled={!canMatch || busy} onClick={() => match.mutate(picked.map((l) => l.line_id))}><Link2 className="h-3.5 w-3.5" /> {t('oi_match')}</button>}
           <button className="btn-ghost px-2 py-1.5 text-xs" onClick={() => setSel(new Set())}>{t('cancel')}</button>
         </div>
       )}
       <TxSheet id={openTx} onClose={() => { setOpenTx(null); done() }} />
+      <NewSentInvoiceSheet open={invoicing != null} initial={invoicing ? { party: id, lineIds: invoicing } : null}
+        onClose={() => setInvoicing(null)} onCreated={(iid) => { setInvoicing(null); done(); nav(`/invoices?dir=out&open=${iid}`) }} />
     </div>
   )
 }

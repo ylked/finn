@@ -80,10 +80,7 @@ def patch_ledger(body: LedgerSettingsIn, c: Ctx = Depends(writer), db: Session =
                 body.settings["invoicing"] = qrbill.validate_settings(body.settings["invoicing"] or {})
             except qrbill.QrBillError as e:
                 raise HTTPException(422, f"Invoicing: {e}") from e
-            code = body.settings["invoicing"]["income_account_code"]
-            if code and not db.scalar(select(Account.id).where(Account.ledger_id == c.ledger.id, Account.code == code,
-                                                                Account.is_group.is_(False))):
-                raise HTTPException(422, f"Invoicing: no account {code}")
+
         before = get_setting(c.ledger, "bank_date")
         c.ledger.settings = {**(c.ledger.settings or {}), **body.settings}
         if get_setting(c.ledger, "bank_date") != before:

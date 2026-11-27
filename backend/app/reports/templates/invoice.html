@@ -47,16 +47,20 @@
     </div>
     <div class="to">{{ debtor or "" }}</div>
     <h1>{{ t.invoice }} {{ inv.number }}</h1>
+    {% if inv.description %}<p>{{ inv.description }}</p>{% endif %}
     <table class="meta">
       <tr><td>{{ t.date }}</td><td>{{ date(inv.issue_date) }}</td></tr>
       {% if inv.due_date %}<tr><td>{{ t.due }}</td><td>{{ date(inv.due_date) }}</td></tr>{% endif %}
       <tr><td>{{ t.reference }}</td><td>{{ b.reference }}</td></tr>
     </table>
     <table class="items">
-      <tr><th>{{ t.description }}</th><th class="num">{{ t.amount }} {{ inv.currency }}</th></tr>
-      <tr><td>{{ inv.description or "" }}</td><td class="num">{{ money(inv.amount) }}</td></tr>
-      {% if paid %}<tr><td>{{ t.paid }}</td><td class="num">-{{ money(paid) }}</td></tr>{% endif %}
-      <tr class="tot"><td>{{ t.to_pay }}</td><td class="num">{{ money(b.amount or 0) }}</td></tr>
+      <tr><th style="width:24mm">{{ t.date }}</th><th>{{ t.description }}</th><th class="num">{{ t.amount }} {{ inv.currency }}</th></tr>
+      {% for i in items %}
+      <tr><td>{{ date(i.date) }}</td><td>{{ i.description }}{% if i.memo %} · {{ i.memo }}{% endif %}</td><td class="num">{{ money(i.amount) }}</td></tr>
+      {% endfor %}
+      <tr><td></td><td>{{ t.total }}</td><td class="num">{{ money(inv.amount) }}</td></tr>
+      {% if paid %}<tr><td></td><td>{{ t.paid }}</td><td class="num">-{{ money(paid) }}</td></tr>{% endif %}
+      <tr class="tot"><td></td><td>{{ t.to_pay }}</td><td class="num">{{ money(b.amount or 0) }}</td></tr>
     </table>
   </div>
 

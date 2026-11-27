@@ -130,7 +130,6 @@ def validate_settings(cfg: dict) -> dict:
     if iban and (not iban_valid(iban) or iban[:2] not in ("CH", "LI")):
         raise QrBillError("iban: not a valid Swiss IBAN or QR-IBAN")
     out["iban"] = iban
-    out["income_account_code"] = str(cfg.get("income_account_code") or "").strip()
     try:
         out["due_days"] = max(0, min(365, int(cfg.get("due_days") or 30)))
     except (TypeError, ValueError):

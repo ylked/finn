@@ -24,14 +24,19 @@ and the amount still due is the invoice amount minus those lines.
 Payments are recognised automatically on import (QR reference, creditor IBAN, or amount + name) and
 can be linked by hand.
 
-An invoice sent to a client (``direction = out``) mirrors this on the client's account (receivable):
+An invoice sent (``direction = out``) asks a person for what is already on their account: the
+advances made for them (their share of a purchase, a cost paid for them). It books nothing: those
+entries already moved the money from my bank to what they owe me (an asset, not an income). The lines
+it bills carry its id; a payment is money in whose counter side is their account, tagged with it
 
-    client's account             +amount   invoice_id = the invoice
-    income account (category)    -amount
+    person's account             +58.00    invoice_id = the invoice   (item: their share of a purchase)
+    person's account             +67.00    invoice_id = the invoice   (item)
+    person's account            -125.00    invoice_id = the invoice   (payment)
+    bank                        +125.00
 
-and a payment is money in whose counter side is the client's account, tagged with the invoice.
-It gets the next number of the year and a payment reference (QR reference with a QR-IBAN, creditor
-reference otherwise: qrbill.py), by which the payment is recognised on import.
+Its amount is the sum of its items; what is left to pay, the sum of all its lines. It gets the next
+number of the year and a payment reference (QR reference with a QR-IBAN, creditor reference
+otherwise: qrbill.py), by which the payment is recognised on import.
 """
 
 from __future__ import annotations
@@ -102,6 +107,14 @@ def party_name(inv: Invoice) -> str | None:
     return inv.issuer
 
 
+def items(db: Session, inv: Invoice) -> list[JournalLine]:
+    """The lines an invoice sent bills (what the person owes)."""
+    return list(db.scalars(
+        select(JournalLine).options(selectinload(JournalLine.transaction))
+        .join(Transaction).where(JournalLine.invoice_id == inv.id, JournalLine.amount > 0)
+        .order_by(Transaction.date, Transaction.id, JournalLine.id)))
+
+
 def _paying(inv: Invoice):
     """Condition on the invoice's payment lines (the other side of its booking)."""
     return JournalLine.amount < 0 if inv.direction == "out" else JournalLine.amount > 0
@@ -131,6 +144,9 @@ def is_booked(db: Session, inv: Invoice) -> bool:
     """In the books, so payable: its expense booking exists, or it is the complete bill of an existing debt."""
     if inv.transaction_id is not None:
         return True
+    if inv.direction == "out":  # what it bills is already in the books
+        return db.scalar(select(JournalLine.id).where(JournalLine.invoice_id == inv.id, JournalLine.amount > 0)
+                         .limit(1)) is not None
     if settled_account(db, inv) is None:
         return False
     return not missing(inv, db.get(Ledger, inv.ledger_id).base_currency)
@@ -151,8 +167,10 @@ def remaining_many(db: Session, invs: list[Invoice]) -> dict[int, Decimal]:
     out = {}
     for inv in invs:
         total = Decimal(rows.get(inv.id) or 0)
-        if inv.transaction_id is not None:
-            out[inv.id] = total if inv.direction == "out" else -total
+        if inv.direction == "out":
+            out[inv.id] = total  # items (+) and payments (-)
+        elif inv.transaction_id is not None:
+            out[inv.id] = -total
         elif is_booked(db, inv):
             out[inv.id] = q(inv.amount) - total  # bill of a debt: what the tagged payments have not covered
     return out
@@ -170,6 +188,8 @@ def payment_lines(db: Session, inv: Invoice) -> list[JournalLine]:
 def refresh(db: Session, inv: Invoice, rem: Decimal | None = None) -> str:
     """Recompute the status from the books (the booking may have been deleted, a payment edited...)."""
     db.flush()
+    if inv.direction == "out":  # its amount follows the entries it bills (one may have been edited)
+        inv.amount = sum((ln.amount for ln in items(db, inv)), ZERO) or inv.amount
     if not is_booked(db, inv):
         inv.status, inv.paid_date = "draft", None
         return inv.status
@@ -204,14 +224,16 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
          user_id: int | None = None, matcher: Matcher | None = None, domain: str | None = None) -> Transaction | None:
     """Create or update the booking transaction (expense / payable). Returns None while incomplete,
     and for the bill of an existing debt (nothing to book)."""
+    if inv.direction == "out":  # it bills entries already in the books
+        refresh(db, inv)
+        return None
     if settled_account(db, inv) is not None:
         _drop_booking(db, inv)
         refresh(db, inv)
         return None
     if missing(inv, ledger.base_currency):
         return None
-    payable = open_account(db, ledger, inv)
-    s = -1 if inv.direction == "out" else 1  # the category side: an expense (+) or an income (-)
+    payable = payable_account(db, ledger.id)
     target = inv.account_id
     if target is not None:
         acc = db.get(Account, target)
@@ -220,21 +242,21 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
     if target is None:
         target = suspense_account(db, ledger.id).id
     date = inv.issue_date or dt.date.today()
-    name = party_name(inv)
-    label = " ".join(x for x in ("Facture", inv.number and f"n° {inv.number}", name or "") if x)
+    name = inv.issuer
+    label = " ".join(x for x in ("Facture", name or "", inv.number and f"n° {inv.number}") if x)
     tx = inv.transaction
-    expense = [LineIn(target, s * q(inv.amount), inv.description[:500] if inv.description else None)]
+    expense = [LineIn(target, q(inv.amount), inv.description[:500] if inv.description else None)]
     if tx is not None:
         # keep a split over several categories (or an entry the user booked himself) as long as it adds up
         others = [ln for ln in tx.lines if ln.account_id != payable.id]
-        if others and sum(ln.amount for ln in others) == s * q(inv.amount) and (
+        if others and sum(ln.amount for ln in others) == q(inv.amount) and (
                 len(others) > 1 or others[0].account_id == target or inv.account_id is None):
             expense = [LineIn(ln.account_id, ln.amount, ln.memo, ln.orig_amount, ln.orig_currency, ln.bank_entry_id)
                        for ln in others]
         elif any(ln.bank_entry_id for ln in others):
             # the entry holds a statement line: rebuilding it would leave that line unbooked
             raise AccountingError("The invoice's entry comes from a statement: change its amount or category in the entry")
-    lines = [*expense, LineIn(payable.id, -s * q(inv.amount), None, invoice_id=inv.id)]
+    lines = [*expense, LineIn(payable.id, -q(inv.amount), None, invoice_id=inv.id)]
     if tx is None:
         tx = create_transaction(db, ledger.id, date, label, lines, source="invoice", state=state,
                                 counterparty=name, user_id=user_id)
@@ -249,7 +271,7 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
     elif tx.state == "unclassified":
         tx.state = state
     # the payee
-    if inv.direction == "in" and inv.issuer and inv.merchant_id is None:
+    if inv.issuer and inv.merchant_id is None:
         m = (matcher or Matcher(db, ledger)).named(inv.issuer.strip(), domain)
         inv.merchant_id = m.id
     if inv.merchant_id and not tx.merchant_locked:
@@ -321,34 +343,58 @@ def next_number(db: Session, ledger: Ledger, year: int) -> str:
     return f"{year}-{n:03d}"
 
 
-def issue(db: Session, ledger: Ledger, *, party_account_id: int, amount: Decimal | None, description: str | None,
-          account_id: int | None = None, issue_date: dt.date | None = None, due_date: dt.date | None = None,
-          user_id: int | None = None) -> Invoice:
-    """A new invoice to a client: numbered, with the payment reference of the QR-bill, booked once
-    complete. The creditor (IBAN, address) comes from the invoicing settings."""
+def issue(db: Session, ledger: Ledger, *, party_account_id: int, line_ids: list[int], description: str | None = None,
+          issue_date: dt.date | None = None, due_date: dt.date | None = None, user_id: int | None = None) -> Invoice:
+    """An invoice asking a person for entries already on their account (what they owe me): numbered,
+    with the payment reference of its QR-bill. Nothing is booked. The creditor (IBAN, address) comes
+    from the invoicing settings."""
     from . import qrbill
 
     try:
         iban, _ = qrbill.creditor(ledger)
     except qrbill.QrBillError as e:
         raise AccountingError(str(e)) from e
-    cfg = (ledger.settings or {}).get("invoicing") or {}
-    issue_date = issue_date or dt.date.today()
-    if account_id is None and cfg.get("income_account_code"):
-        account_id = db.scalar(select(Account.id).where(Account.ledger_id == ledger.id,
-                                                        Account.code == cfg["income_account_code"]))
     inv = Invoice(ledger_id=ledger.id, direction="out", party_account_id=party_account_id, currency=ledger.base_currency,
-                  amount=q(amount) if amount else None, description=description, account_id=account_id,
-                  issue_date=issue_date, due_date=due_date or issue_date + dt.timedelta(days=int(cfg.get("due_days") or 30)),
-                  created_by=user_id)
-    open_account(db, ledger, inv)  # a client's account
+                  description=description, created_by=user_id)
+    party = open_account(db, ledger, inv)
+    lines = list(db.scalars(select(JournalLine).where(JournalLine.id.in_(set(line_ids) or {0}))))
+    if not lines or len(lines) != len(set(line_ids)):
+        raise AccountingError("Choose the entries to invoice")
+    for ln in lines:
+        if ln.ledger_id != ledger.id or ln.account_id != party.id:
+            raise AccountingError(f"Only entries on {party.code} {party.name} can be invoiced to them")
+        if ln.amount <= 0:
+            raise AccountingError("Only what they owe (amounts owed to me) can be invoiced")
+        if ln.invoice_id:
+            raise AccountingError("An entry is already on another invoice")
+    from .openitems import settled_lines
+
+    if settled_lines(db, [ln.id for ln in lines]):
+        raise AccountingError("An entry is already settled by a payment (matched): undo the match first")
+    issue_date = issue_date or dt.date.today()
+    cfg = (ledger.settings or {}).get("invoicing") or {}
+    inv.issue_date = issue_date
+    inv.due_date = due_date or issue_date + dt.timedelta(days=int(cfg.get("due_days") or 30))
+    inv.amount = sum((ln.amount for ln in lines), ZERO)
     inv.number = next_number(db, ledger, issue_date.year)
     _, inv.reference = qrbill.reference_for(iban, inv.number)
     inv.iban = iban
     db.add(inv)
     db.flush()
-    book(db, ledger, inv, user_id=user_id)
+    from ..history import mark
+
+    for ln in lines:
+        mark(db, db.get(Transaction, ln.transaction_id), None, f"Facturée / invoiced: n° {inv.number}")
+        ln.match_id, ln.invoice_id = None, inv.id  # (what is left of an undone match goes)
+    refresh(db, inv)
     return inv
+
+
+def release(db: Session, inv: Invoice) -> None:
+    """An invoice sent is deleted: the entries it billed are open again (its payments are unlinked first)."""
+    for ln in items(db, inv):
+        ln.invoice_id = None
+    db.flush()
 
 
 def qr_bill(db: Session, ledger: Ledger, inv: Invoice) -> dict:
