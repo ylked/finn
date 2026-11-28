@@ -1,21 +1,28 @@
 import { useQuery } from '@tanstack/react-query'
 import { FileDown, FileSpreadsheet } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
+import { AccountLink } from '../components/Links'
 import { Field, Money, PageTitle, Segmented, Spinner, useToast } from '../components/ui'
 import { api, download, qs } from '../lib/api'
 import { cls, fmtDate, monthEnd, monthStart, today } from '../lib/format'
+import { useAccounts } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 
 type Tab = 'balance' | 'income' | 'ledger' | 'journal' | 'monthly'
 type Row = { id: number; code: string; name: string; depth: number; group: boolean; amount: string }
 
-function Tree({ rows }: { rows: Row[] }) {
+type Period = { start?: string | null; end?: string | null }
+
+/** Accounts with their amount; each opens its entries over the report's period. */
+function Tree({ rows, period }: { rows: Row[]; period: Period }) {
+  const { byId } = useAccounts()
   return (
     <div>
       {rows.map((r) => (
         <div key={r.id} className={cls('flex justify-between gap-2 border-b border-slate-100 py-1.5 text-sm dark:border-slate-800', r.group && 'font-semibold')} style={{ paddingLeft: `${r.depth * 0.9}rem` }}>
-          <span className="truncate"><span className="mr-2 font-mono text-xs text-slate-400">{r.code}</span>{r.name}</span>
+          <AccountLink account={{ id: r.id, kind: byId.get(r.id)?.kind }} period={period} className="truncate"><span className="mr-2 font-mono text-xs text-slate-400">{r.code}</span>{r.name}</AccountLink>
           <Money value={r.amount} />
         </div>
       ))}
@@ -105,10 +112,10 @@ export function Reports() {
         <Spinner />
       ) : tab === 'balance' ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="card p-4"><div className="mb-2 font-semibold">{t('type_asset')}</div><Tree rows={q.data.assets} /><Total label={t('total_assets')} value={q.data.total_assets} /></div>
+          <div className="card p-4"><div className="mb-2 font-semibold">{t('type_asset')}</div><Tree rows={q.data.assets} period={{ end: at }} /><Total label={t('total_assets')} value={q.data.total_assets} /></div>
           <div className="card p-4">
             <div className="mb-2 font-semibold">{t('type_liability')}</div>
-            <Tree rows={q.data.liabilities} />
+            <Tree rows={q.data.liabilities} period={{ end: at }} />
             <div className="flex justify-between py-1.5 text-sm"><span>{t('cumulative_result')}</span><Money value={q.data.result} /></div>
             <Total label={t('total_liabilities')} value={q.data.total_passive} />
           </div>
@@ -116,8 +123,8 @@ export function Reports() {
         </div>
       ) : tab === 'income' ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="card p-4"><div className="mb-2 font-semibold">{t('income')}</div><Tree rows={q.data.income} /><Total label={t('total')} value={q.data.total_income} /></div>
-          <div className="card p-4"><div className="mb-2 font-semibold">{t('expenses')}</div><Tree rows={q.data.expenses} /><Total label={t('total')} value={q.data.total_expenses} /></div>
+          <div className="card p-4"><div className="mb-2 font-semibold">{t('income')}</div><Tree rows={q.data.income} period={{ start, end }} /><Total label={t('total')} value={q.data.total_income} /></div>
+          <div className="card p-4"><div className="mb-2 font-semibold">{t('expenses')}</div><Tree rows={q.data.expenses} period={{ start, end }} /><Total label={t('total')} value={q.data.total_expenses} /></div>
           <div className="card p-4 md:col-span-2"><div className="flex justify-between font-semibold"><span>{t('result')}</span><Money value={q.data.result} colored /></div></div>
         </div>
       ) : tab === 'monthly' ? (
@@ -127,7 +134,7 @@ export function Reports() {
             <tbody>
               {q.data.rows.map((r: { id: number; code: string; name: string; type: string; months: Record<string, string>; total: string }) => (
                 <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800">
-                  <td className="sticky left-0 whitespace-nowrap bg-white p-2 dark:bg-slate-900"><span className={r.type === 'income' ? 'text-emerald-700' : ''}>{r.code} {r.name}</span></td>
+                  <td className="sticky left-0 whitespace-nowrap bg-white p-2 dark:bg-slate-900"><AccountLink account={{ id: r.id }} period={{ start, end }} className={r.type === 'income' ? 'text-emerald-700 dark:text-emerald-400' : ''}>{r.code} {r.name}</AccountLink></td>
                   {q.data.months.map((m: string) => <td key={m} className="p-2 text-right"><Money value={r.months[m] ?? ''} /></td>)}
                   <td className="p-2 text-right font-semibold"><Money value={r.total} /></td>
                 </tr>
@@ -139,15 +146,15 @@ export function Reports() {
         <div className="space-y-4">
           {q.data.map((a: { account: { id: number; code: string; name: string }; opening: string; closing: string; total_debit: string; total_credit: string; rows: { tx_id: number; date: string; description: string; counterparty: string | null; counter: string; debit: string; credit: string; balance: string }[] }) => (
             <div key={a.account.id} className="card overflow-x-auto p-4">
-              <div className="mb-2 font-semibold">{a.account.code} {a.account.name}</div>
+              <AccountLink account={a.account} period={{ start, end }} className="mb-2 block font-semibold">{a.account.code} {a.account.name}</AccountLink>
               <table className="w-full text-xs">
-                <thead><tr className="border-b border-slate-200 text-slate-500 dark:border-slate-700"><th className="py-1 text-left">{t('date')}</th><th className="text-left">{t('description')}</th><th className="hidden text-left md:table-cell">{t('account')}</th><th className="text-right">{t('debit')}</th><th className="text-right">{t('credit')}</th><th className="text-right">{t('balance')}</th></tr></thead>
+                <thead><tr className="border-b border-slate-200 text-slate-500 dark:text-slate-400 dark:border-slate-700"><th className="py-1 text-left">{t('date')}</th><th className="text-left">{t('description')}</th><th className="hidden text-left md:table-cell">{t('account')}</th><th className="text-right">{t('debit')}</th><th className="text-right">{t('credit')}</th><th className="text-right">{t('balance')}</th></tr></thead>
                 <tbody>
-                  <tr className="text-slate-500"><td /><td className="py-1">{t('opening')}</td><td className="hidden md:table-cell" /><td /><td /><td className="text-right"><Money value={a.opening} /></td></tr>
+                  <tr className="text-slate-500 dark:text-slate-400"><td /><td className="py-1">{t('opening')}</td><td className="hidden md:table-cell" /><td /><td /><td className="text-right"><Money value={a.opening} /></td></tr>
                   {a.rows.map((r, i) => (
                     <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
                       <td className="whitespace-nowrap py-1 pr-2">{fmtDate(r.date, locale)}</td>
-                      <td className="max-w-[14rem] truncate pr-2">{r.counterparty || r.description}</td>
+                      <td className="max-w-[14rem] truncate pr-2"><Link to={`/transactions/${r.tx_id}`} className="hover:underline">{r.counterparty || r.description}</Link></td>
                       <td className="hidden font-mono text-slate-400 md:table-cell">{r.counter}</td>
                       <td className="text-right">{Number(r.debit) ? <Money value={r.debit} /> : ''}</td>
                       <td className="text-right">{Number(r.credit) ? <Money value={r.credit} /> : ''}</td>
@@ -164,7 +171,7 @@ export function Reports() {
         <div className="card divide-y divide-slate-100 dark:divide-slate-800">
           {q.data.map((tx: { id: number; date: string; description: string; counterparty: string | null; state: string; lines: { code: string; name: string; memo: string | null; debit: string | null; credit: string | null }[] }) => (
             <div key={tx.id} className="p-3 text-xs">
-              <div className="mb-1 flex justify-between font-medium"><span>{fmtDate(tx.date, locale)} · {tx.counterparty || tx.description}</span><span className="text-slate-400">#{tx.id}</span></div>
+              <div className="mb-1 flex justify-between font-medium"><span>{fmtDate(tx.date, locale)} · {tx.counterparty || tx.description}</span><Link to={`/transactions/${tx.id}`} className="text-slate-400 hover:underline">#{tx.id}</Link></div>
               {tx.lines.map((l, i) => (
                 <div key={i} className="grid grid-cols-[1fr_5rem_5rem] gap-2">
                   <span className={cls('truncate', l.credit && 'pl-4')}>{l.code} {l.name}{l.memo && <span className="text-slate-400"> · {l.memo}</span>}</span>

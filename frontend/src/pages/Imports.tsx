@@ -69,11 +69,11 @@ export function Imports() {
       <div className="card space-y-4 p-4">
         <div>
           <div className="font-medium">{t('import_files')}</div>
-          <p className="text-sm text-slate-500">{t('import_help')}</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('import_help')}</p>
         </div>
         <input ref={fileRef} type="file" multiple accept=".xml,.zip,.csv,.txt,text/csv,application/xml,text/xml,application/zip" hidden onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); setResult(null); e.target.value = '' }} />
         <button
-          className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 p-6 text-slate-500 hover:border-brand-600 hover:text-brand-700 dark:border-slate-700"
+          className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 p-6 text-slate-500 dark:text-slate-400 hover:border-brand-600 hover:text-brand-700 dark:border-slate-700"
           onClick={() => fileRef.current?.click()}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); setFiles(Array.from(e.dataTransfer.files)); setResult(null) }}
@@ -101,7 +101,7 @@ export function Imports() {
                   {r.status === 'ok' && t('import_result', { file: r.filename, n: r.new ?? 0, m: r.matched ?? 0, d: r.duplicates ?? 0 })}
                   {r.status === 'duplicate' && t('duplicate_file', { file: r.filename })}
                   {r.status === 'error' && `${r.filename}: ${r.error}`}
-                  {r.rows != null && <span className="block text-xs text-slate-500">{t('import_rows', { rows: r.rows, zero: r.zero ?? 0, ignored: r.ignored ?? 0, errors: r.errors?.length ?? 0 })}</span>}
+                  {r.rows != null && <span className="block text-xs text-slate-500 dark:text-slate-400">{t('import_rows', { rows: r.rows, zero: r.zero ?? 0, ignored: r.ignored ?? 0, errors: r.errors?.length ?? 0 })}</span>}
                   {r.errors?.length ? <span className="block text-xs text-red-600">{r.errors.slice(0, 5).join(' · ')}{r.errors.length > 5 ? ` · +${r.errors.length - 5}` : ''}</span> : null}
                 </span>
               </div>
@@ -131,13 +131,13 @@ function UnknownIbans({ result, onSubmit, onCancel }: { result: UploadResult | n
   useEffect(() => setChoice(Object.fromEntries(list.map((u) => [u.iban, 'new']))), [result]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Sheet open={list.length > 0} onClose={onCancel} title={t('unknown_iban', { iban: list[0]?.iban ?? '' })}>
-      <p className="mb-3 text-sm text-slate-500">{t('unknown_iban_help')}</p>
+      <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{t('unknown_iban_help')}</p>
       <div className="space-y-4">
         {list.map((u) => (
           <div key={u.iban} className="space-y-2">
             <div className="text-sm">
               <div className="font-mono">{u.iban}</div>
-              <div className="text-xs text-slate-500">{[u.servicer, u.owner, u.currency].filter(Boolean).join(' · ')} · {u.files.length} file(s)</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{[u.servicer, u.owner, u.currency].filter(Boolean).join(' · ')} · {u.files.length} file(s)</div>
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="radio" className="accent-brand-700" checked={choice[u.iban] === 'new'} onChange={() => setChoice((c) => ({ ...c, [u.iban]: 'new' }))} /> {t('create_bank_account')}
@@ -260,7 +260,7 @@ function CsvMapper({ file, mapping, setMapping, profileId, setProfileId }: { fil
 
       {preview.data && (
         <div className="space-y-2">
-          <div className="text-xs font-medium text-slate-500">{t('preview')} ({preview.data.row_count})</div>
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t('preview')} ({preview.data.row_count})</div>
           <div className="max-h-48 overflow-auto rounded-lg bg-white text-xs dark:bg-slate-900">
             <table className="w-full">
               <thead><tr>{header.map((h, i) => <th key={i} className="whitespace-nowrap px-2 py-1 text-left font-medium">{h}</th>)}</tr></thead>
@@ -269,7 +269,7 @@ function CsvMapper({ file, mapping, setMapping, profileId, setProfileId }: { fil
           </div>
           {preview.data.parsed.length > 0 && (
             <>
-              <div className="text-xs font-medium text-slate-500">{t('parsed_preview')}</div>
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t('parsed_preview')}</div>
               <div className="divide-y divide-slate-100 rounded-lg bg-white text-xs dark:divide-slate-800 dark:bg-slate-900">
                 {preview.data.parsed.slice(0, 6).map((p, i) => (
                   <div key={i} className="flex gap-2 px-2 py-1">
@@ -300,7 +300,7 @@ function Unbooked() {
       <div className="mb-2 flex items-center gap-2 font-medium text-amber-700"><AlertTriangle className="h-4 w-4" /> {t('unbooked')}</div>
       {q.data.map((e) => (
         <div key={e.id} className="flex items-center gap-3 border-t border-slate-100 py-2 text-sm dark:border-slate-800">
-          <span className="w-20 text-xs text-slate-500">{fmtDate(e.booking_date, locale)}</span>
+          <span className="w-20 text-xs text-slate-500 dark:text-slate-400">{fmtDate(e.booking_date, locale)}</span>
           <span className="flex-1 truncate">{e.counterparty || e.description}</span>
           <Money value={e.amount} sign colored />
           <button className="btn-secondary px-2 py-1 text-xs" onClick={() => book.mutate(e.id)}>{t('book')}</button>
@@ -332,8 +332,8 @@ function History() {
   return (
     <div className="card overflow-hidden">
       <div className="space-y-2 px-4 pt-4">
-        <div className="font-medium">{t('history')} <span className="text-sm font-normal text-slate-500">({rows.length})</span></div>
-        <p className="text-xs text-slate-500">{t('imports_history_help')}</p>
+        <div className="font-medium">{t('history')} <span className="text-sm font-normal text-slate-500 dark:text-slate-400">({rows.length})</span></div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('imports_history_help')}</p>
         <Chips value={acc} onChange={setAcc} options={[{ value: '', label: t('all') }, ...accIds.map((id) => ({ value: String(id), label: byId.get(id)?.name ?? String(id) }))]} />
       </div>
       <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -341,7 +341,7 @@ function History() {
           <div key={b.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
             <button className="min-w-0 flex-1 text-left" onClick={() => setFile(b.id)}>
               <div className="truncate hover:underline">{b.filename}</div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <span>{byId.get(b.account_id)?.name}</span>
                 <span>· {fmtDate(b.from_date, locale)}{b.to_date && b.to_date !== b.from_date ? ` → ${fmtDate(b.to_date, locale)}` : ''}</span>
                 <span>· {b.entries_new}/{b.entries_total}{b.entries_matched ? ` (${b.entries_matched} ↔)` : ''}</span>
@@ -356,7 +356,7 @@ function History() {
           </div>
         ))}
       </div>
-      {rows.length > shown.length && <button className="w-full py-2 text-sm text-slate-500 underline" onClick={() => setAll(true)}>{t('show_all_n', { n: rows.length })}</button>}
+      {rows.length > shown.length && <button className="w-full py-2 text-sm text-slate-500 dark:text-slate-400 underline" onClick={() => setAll(true)}>{t('show_all_n', { n: rows.length })}</button>}
       <FileSheet id={file} onClose={() => setFile(null)} onOpen={(id) => { setFile(null); setOpenTx(id) }} />
       <TxSheet id={openTx} onClose={() => setOpenTx(null)} />
     </div>
@@ -374,7 +374,7 @@ function Coverage() {
         return (
           <Link to={`/reconcile/${a.account_id}`} key={a.account_id} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
             <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            <span className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500')}>{t('imported_until', { d: fmtDate(a.last_date, locale) })}</span>
+            <span className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400')}>{t('imported_until', { d: fmtDate(a.last_date, locale) })}</span>
             {n ? <Badge color="red">{t('checks_n_problems', { n })}</Badge> : <Badge color="green">{t('checks_account_ok')}</Badge>}
           </Link>
         )

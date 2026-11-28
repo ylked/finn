@@ -64,7 +64,7 @@ export function Receipts() {
     <div className="space-y-4">
       <PageTitle>{t('receipts')}</PageTitle>
       <div className="card space-y-3 p-4">
-        <p className="text-sm text-slate-500">{t('receipt_help')}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('receipt_help')}</p>
         {me.data && !me.data.features.vision && <p className="text-sm text-amber-700">{t('no_vision')}</p>}
         <Field label={t('payment_account_opt')}>
           <div className="flex gap-2">
@@ -101,7 +101,7 @@ export function Receipts() {
               <DocThumb d={r} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{r.extracted?.merchant || r.filename}</div>
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <Badge color={statusColor[r.status]}>{t(`status_${r.status}`)}</Badge>
                   {r.kind !== 'receipt' && <Badge>{t(`doc_${r.kind}`)}</Badge>}
                   {r.extracted?.date && fmtDate(r.extracted.date, locale)}
@@ -206,12 +206,12 @@ function ReceiptSheet({ id, onClose }: { id: number; onClose: () => void }) {
                       ))}
                     </div>
                   </div>
-                ) : r.extracted?.total ? <p className="text-xs text-slate-500">{t('no_candidates')} — {t('status_unmatched')}</p> : null}
+                ) : r.extracted?.total ? <p className="text-xs text-slate-500 dark:text-slate-400">{t('no_candidates')} — {t('status_unmatched')}</p> : null}
                 {r.extracted?.total && (
                   <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                     <AccountPicker value={payment} onChange={(id) => setPayment(id)} types={['asset', 'liability']} placeholder={t('paid_from')} />
                     <button className="btn-secondary w-full" disabled={!payment} onClick={() => m.create.mutate()}>{t('create_tx_from_receipt')}</button>
-                    <p className="text-xs text-slate-500">{t('expected_match')}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{t('expected_match')}</p>
                   </div>
                 )}
               </>

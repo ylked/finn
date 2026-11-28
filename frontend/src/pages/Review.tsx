@@ -75,7 +75,7 @@ export function Review() {
       >
         {t('review_title')}
       </PageTitle>
-      <p className="mb-3 text-sm text-slate-500">{t('review_help')}</p>
+      <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{t('review_help')}</p>
       <div className="mb-4">
         <Segmented value={filter} onChange={setFilter} options={[{ value: 'all', label: t('all') }, { value: 'auto', label: t('state_auto') }, { value: 'unclassified', label: t('state_unclassified') }]} />
       </div>
@@ -101,7 +101,7 @@ export function Review() {
                       <span className="truncate font-medium">{tx.counterparty || tx.description}</span>
                       <StateBadge tx={tx} />
                     </div>
-                    <div className="truncate text-xs text-slate-500">{fmtDate(tx.date, locale)} · {tx.description}</div>
+                    <div className="truncate text-xs text-slate-500 dark:text-slate-400">{fmtDate(tx.date, locale)} · {tx.description}</div>
                   </div>
                   <Money value={txAmount(tx)} sign={!isNeutral(tx)} colored={!isNeutral(tx)} className="font-semibold" />
                   <ChevronRight className="mt-0.5 h-4 w-4 text-slate-300" />

@@ -71,7 +71,7 @@ export function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: numbe
       <div className="flex items-start gap-3 p-4">
         <div className="min-w-0 flex-1">
           <Link to={`/transactions?account_id=${a.account_id}`} className="font-medium hover:underline">{a.name} <span className="font-mono text-xs text-slate-400">{a.code}</span></Link>
-          <div className={cls('mt-0.5 flex items-center gap-1 text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500')}>
+          <div className={cls('mt-0.5 flex items-center gap-1 text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400')}>
             <Clock className="h-3 w-3" />
             {a.last_date ? t('checks_covered', { from: fmtDate(a.first_date, locale), to: fmtDate(a.last_date, locale), n: a.days_since ?? 0 }) : '—'}
           </div>
@@ -82,13 +82,13 @@ export function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: numbe
       <div className="space-y-3 border-t border-slate-100 p-4 text-sm dark:border-slate-800">
         {a.balance ? (
           <div className="grid grid-cols-3 gap-2">
-            <div><div className="text-xs text-slate-500">{t('statement_balance')} {fmtDate(a.balance.date, locale)}</div><Money value={a.balance.statement} className="font-medium" /></div>
-            <div><div className="text-xs text-slate-500">{t('checks_books')}</div><Money value={a.balance.books} className="font-medium" /></div>
-            <div><div className="text-xs text-slate-500">{t('difference')}</div><Money value={a.balance.difference} className={cls('font-medium', diff ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400')} /></div>
+            <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('statement_balance')} {fmtDate(a.balance.date, locale)}</div><Money value={a.balance.statement} className="font-medium" /></div>
+            <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('checks_books')}</div><Money value={a.balance.books} className="font-medium" /></div>
+            <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('difference')}</div><Money value={a.balance.difference} className={cls('font-medium', diff ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400')} /></div>
           </div>
-        ) : <p className="flex items-center gap-1.5 text-xs text-slate-500"><Info className="h-3.5 w-3.5" /> {t('checks_no_balance')}</p>}
-        {a.balance && num(a.balance.in_transit) !== 0 && <p className="text-xs text-slate-500">{t('checks_in_transit', { v: money(a.balance.in_transit) })}</p>}
-        {explained && <p className="text-xs text-slate-500">{t('checks_explained')}</p>}
+        ) : <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400"><Info className="h-3.5 w-3.5" /> {t('checks_no_balance')}</p>}
+        {a.balance && num(a.balance.in_transit) !== 0 && <p className="text-xs text-slate-500 dark:text-slate-400">{t('checks_in_transit', { v: money(a.balance.in_transit) })}</p>}
+        {explained && <p className="text-xs text-slate-500 dark:text-slate-400">{t('checks_explained')}</p>}
         {a.balance && !a.balance.lines_complete && <Problem>{t('checks_lines_incomplete')}</Problem>}
         {a.gaps.map((g) => (
           <Problem key={g.after}>
@@ -100,12 +100,12 @@ export function AccountCard({ a, onOpen }: { a: AccountCheck; onOpen: (id: numbe
         {a.unbacked_count > 0 && (
           <div className="space-y-2">
             <div className="font-medium text-red-700 dark:text-red-400">{t('checks_unbacked', { n: a.unbacked_count })}</div>
-            <p className="text-xs text-slate-500">{t('checks_unbacked_help')}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('checks_unbacked_help')}</p>
             {a.unbacked.map((i) => <UnbackedItem key={i.line_id} i={i} onOpen={onOpen} />)}
           </div>
         )}
         {a.waiting_count > 0 && (
-          <details className="text-xs text-slate-500">
+          <details className="text-xs text-slate-500 dark:text-slate-400">
             <summary className="cursor-pointer">{t('checks_waiting', { n: a.waiting_count })}</summary>
             <div className="mt-1 divide-y divide-slate-100 dark:divide-slate-800">
               {a.waiting.map((i) => (
@@ -146,7 +146,7 @@ function Unbooked({ a }: { a: AccountCheck }) {
       <div className="font-medium text-red-700 dark:text-red-400">{t('checks_unbooked', { n: a.unbooked_count })}</div>
       {a.unbooked.map((e) => (
         <div key={e.entry_id} className="flex items-center gap-2">
-          <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(e.date, locale).slice(0, 5)}</span>
+          <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(e.date, locale).slice(0, 5)}</span>
           <span className="min-w-0 flex-1 truncate">{e.description}</span>
           <Money value={e.amount} />
           <button className="btn-secondary px-2 py-1 text-xs" disabled={book.isPending} onClick={() => book.mutate(e.entry_id)}>{t('book')}</button>
@@ -169,10 +169,10 @@ function UnbackedItem({ i, onOpen }: { i: Item; onOpen: (id: number) => void }) 
   return (
     <div className="rounded-xl bg-red-50/60 p-3 dark:bg-red-950/30">
       <button className="flex w-full items-center gap-2 text-left" onClick={() => onOpen(i.transaction_id)}>
-        <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(i.date, locale).slice(0, 5)}</span>
+        <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(i.date, locale).slice(0, 5)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate">{i.description}</span>
-          <span className="text-xs text-slate-500">{t(`source_${i.source}` as 'source_bank')} · #{i.transaction_id}</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{t(`source_${i.source}` as 'source_bank')} · #{i.transaction_id}</span>
         </span>
         <Money value={i.amount} className="font-medium" />
         <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />

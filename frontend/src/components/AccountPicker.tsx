@@ -80,7 +80,7 @@ export function AccountPicker({
                     type="button"
                     key={a.id}
                     onClick={() => pick(a)}
-                    className={cls('flex w-full items-baseline gap-3 px-1 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800', a.id === value && 'font-semibold text-brand-700')}
+                    className={cls('flex w-full items-baseline gap-3 px-1 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800', a.id === value && 'bg-brand-50 font-semibold text-brand-800 dark:bg-brand-900/40 dark:text-brand-100')}
                     style={{ paddingLeft: `${(a.code.replace(/\..*/, '').length - 2) * 0.25 + 0.25}rem` }}
                   >
                     <span className="w-16 shrink-0 font-mono text-xs text-slate-400">{a.code}</span>

@@ -56,7 +56,7 @@ export function ReconcileHub() {
   return (
     <div className="space-y-4">
       <PageTitle>{t('nav_reconcile')}</PageTitle>
-      <p className="text-sm text-slate-500">{t('rec_hub_help')}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t('rec_hub_help')}</p>
       <div className={cls('card flex items-center gap-3 p-4 text-sm', d.errors ? 'ring-1 ring-red-200 dark:ring-red-900' : '')}>
         {d.errors ? <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" /> : <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />}
         <div className="font-medium">{d.errors ? t('checks_errors', { n: d.errors }) : t('checks_ok')}</div>
@@ -64,7 +64,7 @@ export function ReconcileHub() {
       {d.integrity.length > 0 && (
         <div className="card p-4 text-sm">
           <div className="font-medium">{t('integrity_title')}</div>
-          <p className="mb-2 text-xs text-slate-500">{t('integrity_help')}</p>
+          <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">{t('integrity_help')}</p>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {d.integrity.map((i, k) => (
               <button key={k} className="flex w-full items-start gap-2 py-2 text-left disabled:cursor-default" disabled={!i.transaction_id}
@@ -78,7 +78,7 @@ export function ReconcileHub() {
         </div>
       )}
       <TxSheet id={openTx} onClose={() => setOpenTx(null)} />
-      {!d.accounts.length && <p className="text-sm text-slate-500">{t('checks_none')}</p>}
+      {!d.accounts.length && <p className="text-sm text-slate-500 dark:text-slate-400">{t('checks_none')}</p>}
       <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
         {d.accounts.map((a) => {
           const n = problems(a)
@@ -86,7 +86,7 @@ export function ReconcileHub() {
             <Link key={a.account_id} to={`/reconcile/${a.account_id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{a.name} <span className="font-mono text-xs text-slate-400">{a.code}</span></div>
-                <div className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500')}>
+                <div className={cls('text-xs', a.stale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400')}>
                   {t('imported_until', { d: fmtDate(a.last_date, locale) })} · {t('days_ago', { n: a.days_since ?? 0 })}
                   {a.reconciled_until && <> · <Lock className="inline h-3 w-3" /> {fmtDate(a.reconciled_until, locale)}</>}
                 </div>
@@ -121,7 +121,7 @@ export function ReconcileAccount() {
 
   return (
     <div className="space-y-4">
-      <Link to="/reconcile" className="inline-flex items-center gap-1 text-sm text-slate-500"><ArrowLeft className="h-4 w-4" /> {t('nav_reconcile')}</Link>
+      <Link to="/reconcile" className="inline-flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400"><ArrowLeft className="h-4 w-4" /> {t('nav_reconcile')}</Link>
       <PageTitle>{a ? `${a.name}` : '…'}</PageTitle>
       {st.data && <Closing accountId={accountId} until={st.data.reconciled_until} lastDate={st.data.last_date} />}
       <Segmented
@@ -178,7 +178,7 @@ function Closing({ accountId, until, lastDate }: { accountId: number; until: str
 function Months({ st, onMonth, onFile }: { st: Statements; onMonth: (m: string) => void; onFile: (id: number) => void }) {
   const { t, locale } = useI18n()
   const [openM, setOpenM] = useState<string | null>(null)
-  if (!st.months.length) return <p className="text-sm text-slate-500">{t('checks_none')}</p>
+  if (!st.months.length) return <p className="text-sm text-slate-500 dark:text-slate-400">{t('checks_none')}</p>
   return (
     <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
       {st.months.map((m) => {
@@ -191,7 +191,7 @@ function Months({ st, onMonth, onFile }: { st: Statements; onMonth: (m: string) 
                   {monthLabel(m.month, locale)}
                   {m.reconciled && <Lock className="h-3.5 w-3.5 text-emerald-600" />}
                 </div>
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   {m.complete ? t('rec_month_complete') : m.covered_until ? t('rec_month_partial', { d: fmtDate(m.covered_until, locale) }) : t('rec_month_missing')}
                   {' · '}{t('rec_n_lines', { n: m.lines })}
                   {m.closing != null && <> · {t('statement_balance')} <Money value={m.closing} /></>}
@@ -209,12 +209,12 @@ function Months({ st, onMonth, onFile }: { st: Statements; onMonth: (m: string) 
                   <span>{t('checks_books')} <Money value={m.books} /></span>
                 </div>
                 {m.gaps.map((g) => <div key={g.after} className="text-red-600">{t('checks_gap', { a: fmtDate(g.after, locale), b: fmtDate(g.before, locale) })}</div>)}
-                <div className="font-medium text-slate-500">{t('rec_files')}</div>
+                <div className="font-medium text-slate-500 dark:text-slate-400">{t('rec_files')}</div>
                 {m.files.map((f) => (
                   <button key={f.id} className="flex w-full items-center gap-2 py-1 text-left hover:underline" onClick={() => onFile(f.id)}>
                     <FileText className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     <span className="min-w-0 flex-1 truncate">{f.filename}</span>
-                    <span className="text-slate-500">{fmtDate(f.from_date, locale)} – {fmtDate(f.to_date, locale)} · {t('rec_n_lines', { n: f.lines })}</span>
+                    <span className="text-slate-500 dark:text-slate-400">{fmtDate(f.from_date, locale)} – {fmtDate(f.to_date, locale)} · {t('rec_n_lines', { n: f.lines })}</span>
                   </button>
                 ))}
               </div>
@@ -239,21 +239,21 @@ export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose:
     <Sheet open={!!id} onClose={onClose} title={f?.filename ?? t('loading')} wide>
       {!f ? <Spinner /> : (
         <div className="space-y-3 text-sm">
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-slate-500 dark:text-slate-400">
             {f.account} · {fmtDate(f.from_date, locale)} – {fmtDate(f.to_date, locale)}
             {f.opening_balance != null && <> · {t('rec_opening')} <Money value={f.opening_balance} /></>}
             {f.closing_balance != null && <> · {t('statement_balance')} <Money value={f.closing_balance} /></>}
           </div>
           {f.has_file
             ? <button className="btn-secondary px-2.5 py-1 text-xs" onClick={() => download(`/api/imports/${id}/file`).catch((e) => toast(String((e as Error).message), 'error'))}><Download className="h-3.5 w-3.5" /> {t('imp_download')}</button>
-            : <p className="text-xs text-slate-500">{t('imp_no_file')}</p>}
+            : <p className="text-xs text-slate-500 dark:text-slate-400">{t('imp_no_file')}</p>}
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {f.entries.map((e) => (
               <button key={e.id} className="flex w-full items-center gap-2 py-2 text-left" disabled={!e.transaction} onClick={() => e.transaction && onOpen(e.transaction.id)}>
-                <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(e.date, locale).slice(0, 5)}</span>
+                <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(e.date, locale).slice(0, 5)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{e.description}</span>
-                  <span className={cls('block truncate text-xs', e.transaction ? 'text-slate-500' : 'text-red-600')}>
+                  <span className={cls('block truncate text-xs', e.transaction ? 'text-slate-500 dark:text-slate-400' : 'text-red-600')}>
                     {e.transaction ? `→ ${e.transaction.accounts.join(', ')} · ${t(`state_${e.transaction.state}` as 'state_auto')}` : t('rec_not_booked')}
                   </span>
                 </span>
@@ -304,10 +304,10 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
         <Stat label={t('rec_stmt_closing', { d: fmtDate(r.statement_until, locale) })} v={r.closing.statement} />
         <Stat label={t('checks_books')} v={r.closing.books} />
         <div>
-          <div className="text-xs text-slate-500">{t('difference')}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('difference')}</div>
           {diff == null ? <span className="text-slate-400">—</span> : <Money value={diff} className={cls('font-semibold', diff ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400')} />}
         </div>
-        <div className="col-span-2 text-xs text-slate-500 md:col-span-4">
+        <div className="col-span-2 text-xs text-slate-500 dark:text-slate-400 md:col-span-4">
           {locked ? <><Lock className="inline h-3 w-3" /> {t('rec_month_locked')}</>
             : r.todo ? t('rec_todo', { n: r.todo }) : <span className="text-emerald-700 dark:text-emerald-400">{t('rec_month_ok')}</span>}
           {r.covered_until && r.statement_until && r.covered_until < r.statement_until && <> · <span className="text-red-600">{t('rec_month_partial', { d: fmtDate(r.covered_until, locale) })}</span></>}
@@ -334,7 +334,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
       <div className="grid gap-4 lg:grid-cols-2">
         {/* statement side */}
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold">{t('rec_statement_side')} <span className="font-normal text-slate-500">({r.statement.length})</span></h2>
+          <h2 className="text-sm font-semibold">{t('rec_statement_side')} <span className="font-normal text-slate-500 dark:text-slate-400">({r.statement.length})</span></h2>
           {!unmatchedS.length ? <p className="card p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="mr-1 inline h-4 w-4" />{t('rec_all_booked')}</p> : (
             <div className="space-y-2">
               {unmatchedS.map((x) => (
@@ -350,7 +350,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
               ))}
             </div>
           )}
-          <button className="text-xs text-slate-500 underline" onClick={() => setShowMatched((v) => !v)}>
+          <button className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setShowMatched((v) => !v)}>
             {showMatched ? t('rec_hide_matched') : t('rec_show_matched', { n: matchedS.length })}
           </button>
           {showMatched && (
@@ -358,10 +358,10 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
               {matchedS.map((x) => (
                 <div key={x.entry_id} className={cls('flex items-center gap-2 px-3 py-2 text-sm', selS === x.entry_id && 'bg-brand-50 dark:bg-brand-900/30')}>
                   <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpen(x.transaction!.id)}>
-                    <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(x.date, locale).slice(0, 5)}</span>
+                    <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(x.date, locale).slice(0, 5)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{x.description}</span>
-                      <span className="block truncate text-xs text-slate-500">
+                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
                         → {x.transaction!.accounts.join(', ') || '—'}
                         {x.transaction!.state !== 'confirmed' && ` · ${t(`state_${x.transaction!.state}` as 'state_auto')}`}
                         {!x.standalone && ` · ${t('rec_matched_to', { id: x.transaction!.id })}`}
@@ -381,8 +381,8 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
 
         {/* books side */}
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold">{t('rec_books_side')} <span className="font-normal text-slate-500">({openBooks.length})</span></h2>
-          <p className="text-xs text-slate-500">{t('rec_books_help')}</p>
+          <h2 className="text-sm font-semibold">{t('rec_books_side')} <span className="font-normal text-slate-500 dark:text-slate-400">({openBooks.length})</span></h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('rec_books_help')}</p>
           {!openBooks.length ? <p className="card p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="mr-1 inline h-4 w-4" />{t('rec_books_none')}</p> : (
             <div className="space-y-2">
               {openBooks.map((x) => {
@@ -405,7 +405,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
             </div>
           )}
           {offBooks.length > 0 && (
-            <details className="text-xs text-slate-500">
+            <details className="text-xs text-slate-500 dark:text-slate-400">
               <summary className="cursor-pointer">{t('rec_off_list', { n: offBooks.length })}</summary>
               {offBooks.map((x) => (
                 <div key={x.line_id} className="flex items-center gap-2 py-1.5">
@@ -423,7 +423,7 @@ function MonthReconcile({ accountId, month, onOpen }: { accountId: number; month
 }
 
 function Stat({ label, v }: { label: string; v: string | null | undefined }) {
-  return <div><div className="text-xs text-slate-500">{label}</div>{v == null ? <span className="text-slate-400">—</span> : <Money value={v} className="font-semibold" />}</div>
+  return <div><div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>{v == null ? <span className="text-slate-400">—</span> : <Money value={v} className="font-semibold" />}</div>
 }
 
 function Row({ selected, tone, onSelect, onOpen, date, title, sub, amount, children }: {
@@ -435,10 +435,10 @@ function Row({ selected, tone, onSelect, onOpen, date, title, sub, amount, child
       <div className="flex items-center gap-2">
         <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={selected} onChange={onSelect} aria-label={t('select')} />
         <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onOpen ?? onSelect}>
-          <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(date, locale).slice(0, 5)}</span>
+          <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(date, locale).slice(0, 5)}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate">{title}</span>
-            <span className="block truncate text-xs text-slate-500">{sub}</span>
+            <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{sub}</span>
           </span>
           <Money value={amount} className="font-medium" />
         </button>
@@ -469,10 +469,10 @@ function RegisterView({ accountId, month, onOpen }: { accountId: number; month: 
       {r.has_balance && (r.first_difference
         ? <p className="card flex items-center gap-2 p-3 text-sm text-red-700 ring-1 ring-red-200 dark:text-red-400 dark:ring-red-900"><AlertTriangle className="h-4 w-4" />{t('reg_first_diff', { d: fmtDate(r.first_difference, locale) })}</p>
         : num(r.opening_difference) === 0 && <p className="card flex items-center gap-2 p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{t('reg_all_agree')}</p>)}
-      <p className="text-xs text-slate-500">{t('reg_help')}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{t('reg_help')}</p>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="text-left text-xs text-slate-500">
+          <thead className="text-left text-xs text-slate-500 dark:text-slate-400">
             <tr className="border-b border-slate-100 dark:border-slate-800">
               <th className="px-3 py-2">{t('date')}</th><th className="px-3 py-2">{t('description')}</th>
               <th className="px-3 py-2 text-right">{t('amount')}</th><th className="px-3 py-2 text-right">{t('checks_books')}</th>
@@ -480,23 +480,23 @@ function RegisterView({ accountId, month, onOpen }: { accountId: number; month: 
             </tr>
           </thead>
           <tbody>
-            <tr className="text-xs text-slate-500"><td className="px-3 py-1.5" colSpan={3}>{t('rec_opening')}</td><td className="px-3 py-1.5 text-right"><Money value={r.opening} /></td>{r.has_balance && <td />}</tr>
+            <tr className="text-xs text-slate-500 dark:text-slate-400"><td className="px-3 py-1.5" colSpan={3}>{t('rec_opening')}</td><td className="px-3 py-1.5 text-right"><Money value={r.opening} /></td>{r.has_balance && <td />}</tr>
             {r.rows.map((row) => {
               const day = lastOfDay.has(row.line_id) ? days.get(row.date) : undefined
               const bad = day && num(day.difference) !== 0
               return (
                 <tr key={row.line_id} className={cls('border-t border-slate-50 hover:bg-slate-50 dark:border-slate-800/60 dark:hover:bg-slate-800/40', r.first_difference === row.date && 'bg-red-50 dark:bg-red-950/30')}>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-500" title={row.entry_date !== row.date ? `${t('rec_entry_date')} ${fmtDate(row.entry_date, locale)}` : undefined}>{fmtDate(row.date, locale)}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400" title={row.entry_date !== row.date ? `${t('rec_entry_date')} ${fmtDate(row.entry_date, locale)}` : undefined}>{fmtDate(row.date, locale)}</td>
                   <td className="max-w-[18rem] px-3 py-1.5">
                     <button className="block w-full truncate text-left hover:underline" onClick={() => onOpen(row.transaction_id)}>{row.counterparty || row.description}</button>
-                    <span className="flex items-center gap-1 truncate text-xs text-slate-500">
+                    <span className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400">
                       {row.on_statement ? <Link2 className="h-3 w-3 text-sky-600" /> : row.off_statement || row.in_transit ? <CircleDashed className="h-3 w-3" /> : row.source !== 'opening' ? <AlertTriangle className="h-3 w-3 text-red-500" /> : null}
                       {row.accounts.join(', ')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right"><Money value={row.amount} sign colored /></td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right font-medium"><Money value={row.balance} /></td>
-                  {r.has_balance && <td className={cls('whitespace-nowrap px-3 py-1.5 text-right', bad ? 'font-semibold text-red-600' : 'text-slate-500')}>{day ? <Money value={day.statement} /> : ''}</td>}
+                  {r.has_balance && <td className={cls('whitespace-nowrap px-3 py-1.5 text-right', bad ? 'font-semibold text-red-600' : 'text-slate-500 dark:text-slate-400')}>{day ? <Money value={day.statement} /> : ''}</td>}
                 </tr>
               )
             })}

@@ -1,6 +1,7 @@
 import { X, Loader2, Search } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { cls, money, num } from '../lib/format'
 
 export function Spinner({ className = '' }: { className?: string }) {
@@ -43,13 +44,13 @@ export function Field({ label, children, hint, className = '' }: { label: string
     <label className={cls('block min-w-0', className)}>
       <span className="label">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
     </label>
   )
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="py-10 text-center text-sm text-slate-500">{children}</div>
+  return <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">{children}</div>
 }
 
 // Scroll lock shared by all open sheets: the first one locks, the last one to close unlocks.
@@ -102,6 +103,16 @@ export function Sheet({ open, onClose, title, children, wide = false, tall = fal
     lockScroll()
     return unlockScroll
   }, [open])
+
+  // following a link (or going back) closes it; filters that replace the URL while it is open do not
+  const loc = useLocation()
+  const navType = useNavigationType()
+  const openedAt = useRef<string | null>(null)
+  useEffect(() => {
+    if (!open) { openedAt.current = null; return }
+    if (openedAt.current === null || navType === 'REPLACE') openedAt.current = loc.key
+    else if (loc.key !== openedAt.current) closeRef.current()
+  }, [open, loc.key, navType])
 
   useEffect(() => {
     if (!open) return
@@ -169,13 +180,13 @@ export const useToast = () => useContext(ToastCtx)
 
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex w-full rounded-xl bg-slate-100 p-1 dark:bg-slate-800 md:w-auto">
+    <div className="inline-flex w-full max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800 md:w-auto">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cls('min-w-0 flex-1 rounded-lg px-2 py-1.5 text-sm font-medium leading-tight transition sm:px-3 md:flex-none md:whitespace-nowrap', value === o.value ? 'bg-white shadow-sm dark:bg-slate-950' : 'text-slate-500')}
+          className={cls('flex-1 shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium leading-tight transition sm:px-3 md:flex-none', value === o.value ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200')}
         >
           {o.label}
         </button>

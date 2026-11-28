@@ -66,14 +66,14 @@ export function SettingsPage() {
           onChange={(v) => v !== ((s.bank_date as string) === 'booking' ? 'booking' : 'value') && patch.mutate({ settings: { bank_date: v } })}
           options={[{ value: 'value', label: t('bank_date_value') }, { value: 'booking', label: t('bank_date_booking') }]}
         />
-        <p className="text-xs text-slate-500">{t('bank_date_help')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('bank_date_help')}</p>
       </div>
 
       <InvoicingCard />
 
       <div className="card space-y-3 p-4">
         <div className="font-medium">{t('ai_settings')}</div>
-        {f && <div className="text-xs text-slate-500">{t('ai_status', { a: f.ai ? t('configured') : t('not_configured'), v: f.vision ? t('configured') : t('not_configured') })}</div>}
+        {f && <div className="text-xs text-slate-500 dark:text-slate-400">{t('ai_status', { a: f.ai ? t('configured') : t('not_configured'), v: f.vision ? t('configured') : t('not_configured') })}</div>}
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5 accent-brand-700" checked={s.auto_classify !== false} onChange={(e) => patch.mutate({ settings: { auto_classify: e.target.checked } })} />
           {t('auto_classify')}
@@ -90,13 +90,13 @@ export function SettingsPage() {
 
       <div className="card p-4">
         <div className="font-medium">{t('rules')}</div>
-        <p className="mb-2 text-xs text-slate-500">{t('rules_help')}</p>
+        <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">{t('rules_help')}</p>
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {rules.data?.map((r) => (
             <div key={r.id} className="flex items-center gap-2 py-2 text-sm">
               <div className="min-w-0 flex-1">
                 <div className="truncate">« {r.pattern} » → {accountLabel(byId.get(r.target_account_id))}</div>
-                <div className="text-xs text-slate-500">{t(`dir_${r.direction}`)} · {t('hits')}: {r.hits}{r.confirm && ` · ${t('auto_confirm')}`}</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">{t(`dir_${r.direction}`)} · {t('hits')}: {r.hits}{r.confirm && ` · ${t('auto_confirm')}`}</div>
               </div>
               <button className="btn-ghost p-1.5 text-slate-400 hover:text-red-600" onClick={() => delRule.mutate(r.id)}><Trash2 className="h-4 w-4" /></button>
             </div>
@@ -116,7 +116,7 @@ export function SettingsPage() {
         {!profiles.data?.length && <div className="text-sm text-slate-400">—</div>}
       </div>
       <McpCard />
-      <p className="px-1 text-xs text-slate-500">{t('install_app')}</p>
+      <p className="px-1 text-xs text-slate-500 dark:text-slate-400">{t('install_app')}</p>
     </div>
   )
 }
@@ -149,17 +149,17 @@ function InvoicingCard() {
   return (
     <div className="card space-y-3 p-4">
       <div className="font-medium">{t('invoicing')}</div>
-      <p className="text-xs text-slate-500">{t('invoicing_help')}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{t('invoicing_help')}</p>
       <div className="grid grid-cols-6 gap-3">
         <Field label={t('inv_creditor_name')} className="col-span-6"><input className="input" maxLength={70} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label={t('street')} className="col-span-4"><input className="input" maxLength={70} value={f.street} onChange={(e) => set({ street: e.target.value })} /></Field>
         <Field label={t('building_no')} className="col-span-2"><input className="input" maxLength={16} value={f.building} onChange={(e) => set({ building: e.target.value })} /></Field>
         <Field label={t('postcode')} className="col-span-2"><input className="input" maxLength={16} value={f.postcode} onChange={(e) => set({ postcode: e.target.value })} /></Field>
-        <Field label={t('town')} className="col-span-3"><input className="input" maxLength={35} value={f.town} onChange={(e) => set({ town: e.target.value })} /></Field>
-        <Field label={t('country')} className="col-span-1"><input className="input uppercase" maxLength={2} value={f.country} onChange={(e) => set({ country: e.target.value.toUpperCase() })} /></Field>
+        <Field label={t('town')} className="col-span-4 sm:col-span-3"><input className="input" maxLength={35} value={f.town} onChange={(e) => set({ town: e.target.value })} /></Field>
+        <Field label={t('country')} className="col-span-2 sm:col-span-1"><input className="input uppercase" maxLength={2} value={f.country} onChange={(e) => set({ country: e.target.value.toUpperCase() })} /></Field>
         <Field label="IBAN / QR-IBAN" className="col-span-6">
           <input className="input font-mono" value={f.iban} onChange={(e) => set({ iban: e.target.value })} />
-          {iban && <p className="mt-1 text-xs text-slate-500">{qrIban ? t('invoicing_qr_iban') : t('invoicing_plain_iban')}</p>}
+          {iban && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{qrIban ? t('invoicing_qr_iban') : t('invoicing_plain_iban')}</p>}
         </Field>
         <Field label={t('invoicing_due_days')} className="col-span-2"><input type="number" min={0} max={365} className="input" value={f.due_days} onChange={(e) => set({ due_days: Number(e.target.value) || 0 })} /></Field>
         <Field label="TWINT" className="col-span-4" hint={t('invoicing_twint_help')}><input className="input" inputMode="tel" placeholder="079 123 45 67" value={f.twint} onChange={(e) => set({ twint: e.target.value })} /></Field>
@@ -200,22 +200,22 @@ function McpCard() {
   return (
     <div className="card space-y-3 p-4">
       <div className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{t('api_access')}</div>
-      <p className="text-xs text-slate-500">{t('api_access_help')}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{t('api_access_help')}</p>
 
       <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
         <div className="text-sm font-medium">{t('mcp')}</div>
-        {info.data && !info.data.enabled ? <p className="text-xs text-slate-500">{t('mcp_disabled')}</p> : (
+        {info.data && !info.data.enabled ? <p className="text-xs text-slate-500 dark:text-slate-400">{t('mcp_disabled')}</p> : (
           <>
-            <p className="text-xs text-slate-500">{t('mcp_help')}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('mcp_help')}</p>
             {info.data && url(t('mcp_url'), info.data.url)}
-            {info.data?.oauth && <p className="text-xs text-slate-500">{t('mcp_oauth_on')}</p>}
+            {info.data?.oauth && <p className="text-xs text-slate-500 dark:text-slate-400">{t('mcp_oauth_on')}</p>}
           </>
         )}
       </div>
 
       <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
         <div className="text-sm font-medium">{t('shortcuts')}</div>
-        <p className="text-xs text-slate-500">{t('shortcuts_help')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('shortcuts_help')}</p>
         {info.data && url(t('shortcuts_url'), info.data.inbox_url)}
         <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-400">
           <li>{t('shortcuts_step1')}</li>
@@ -230,7 +230,7 @@ function McpCard() {
           <div key={k.id} className="flex items-center gap-2 py-2 text-sm">
             <div className="min-w-0 flex-1">
               <div className="truncate">{k.name} <span className="font-mono text-xs text-slate-400">{k.prefix}…</span></div>
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
                 {k.can_write ? t('token_rw') : t('token_read')} · {k.last_used_at ? `${t('token_last_used')} ${fmtDate(k.last_used_at.slice(0, 10), locale)}` : t('token_never_used')}
                 {k.expires_at && ` · ${t('token_expires_on')} ${fmtDate(k.expires_at.slice(0, 10), locale)}`}
               </div>

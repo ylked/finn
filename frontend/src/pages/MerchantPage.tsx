@@ -57,7 +57,7 @@ export function MerchantPage() {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-semibold tracking-tight md:text-2xl">{m.data?.name ?? '…'}</h1>
           {m.data?.domain && (
-            <a href={`https://${m.data.domain}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:underline">
+            <a href={`https://${m.data.domain}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400 hover:underline">
               {m.data.domain} <ExternalLink className="h-3 w-3" />
             </a>
           )}
@@ -93,7 +93,7 @@ export function MerchantPage() {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="card p-4">
               <h2 className="mb-1 text-sm font-semibold">{t('monthly_spending')}</h2>
-              <p className="mb-2 text-xs text-slate-500">{t('tap_month')}</p>
+              <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">{t('tap_month')}</p>
               <MonthlyBars data={d.monthly.map((x) => ({ month: x.month, value: num(x.amount) }))} onPick={p.toMonth} highlight={p.mode === 'month' ? p.start?.slice(0, 7) : undefined} />
             </div>
             <div className="space-y-4">
@@ -105,7 +105,7 @@ export function MerchantPage() {
                       <div key={c.id}>
                         <div className="flex justify-between gap-2 text-sm">
                           <span className="truncate">{c.name}</span>
-                          <span className="flex shrink-0 gap-2"><span className="text-xs text-slate-500 tnum">{Math.round((num(c.amount) / (catTotal || 1)) * 100)}%</span><Money value={c.amount} /></span>
+                          <span className="flex shrink-0 gap-2"><span className="text-xs text-slate-500 dark:text-slate-400 tnum">{Math.round((num(c.amount) / (catTotal || 1)) * 100)}%</span><Money value={c.amount} /></span>
                         </div>
                         <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
                           <div className="h-1.5 rounded-full bg-brand-600 dark:bg-brand-500" style={{ width: `${(num(c.amount) / (catTotal || 1)) * 100}%` }} />
@@ -125,7 +125,7 @@ export function MerchantPage() {
       )}
 
       <div>
-        <h2 className="mb-2 text-sm font-semibold">{t('transactions')} <span className="font-normal text-slate-500">· {txs.data?.pages[0]?.total ?? 0}</span></h2>
+        <h2 className="mb-2 text-sm font-semibold">{t('transactions')} <span className="font-normal text-slate-500 dark:text-slate-400">· {txs.data?.pages[0]?.total ?? 0}</span></h2>
         {txs.isLoading ? (
           <Spinner />
         ) : !items.length ? (
@@ -172,7 +172,7 @@ export function Merchants() {
       <PageTitle actions={<button className="btn-secondary" onClick={() => detect.mutate()} disabled={detect.isPending} title={t('merchant_detect_help')}><Wand2 className="h-4 w-4" /> {t('merchant_detect')}</button>}>
         {t('merchants')}
       </PageTitle>
-      <p className="text-sm text-slate-500">{t('merchants_help')}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t('merchants_help')}</p>
       <SearchInput placeholder={t('merchant_search')} value={q} onChange={setQ} />
       {list.isLoading ? (
         <Spinner />

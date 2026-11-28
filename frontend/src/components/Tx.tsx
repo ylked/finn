@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, Banknote, Bot, CircleHelp, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, ScanLine, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, PenLine, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
+import { ArrowRightLeft, ArrowUpRight, Banknote, Bot, CircleHelp, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, ScanLine, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, PenLine, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -9,6 +9,7 @@ import { TxHistory } from './History'
 import { useI18n } from '../lib/i18n'
 import type { Account, AccountKind, BankEntry, DocKind, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
+import { AccountLink, accountPath } from './Links'
 import { DocList } from './Docs'
 import { TxInvoice } from './Invoice'
 import { MerchantLogo, MerchantPicker, TxMerchant, useRefreshMerchants } from './Merchant'
@@ -129,7 +130,8 @@ export function StateBadge({ tx }: { tx: Transaction }) {
 }
 
 /** `raw`: title with the statement name ("Migros M Dorigny") instead of the merchant, e.g. on a merchant's page. */
-export function TxRow({ tx, onClick, selected, onSelect, raw = false, view }: { tx: Transaction; onClick?: () => void; selected?: boolean; onSelect?: (v: boolean) => void; raw?: boolean; view?: TxView }) {
+/** `grouped`: listed under a date heading, so the date is left out on phones. */
+export function TxRow({ tx, onClick, selected, onSelect, raw = false, view, grouped = false }: { tx: Transaction; onClick?: () => void; selected?: boolean; onSelect?: (v: boolean) => void; raw?: boolean; view?: TxView; grouped?: boolean }) {
   const { t, locale } = useI18n()
   const amt = txAmount(tx, view)
   const neutral = !viewLines(tx, view) && isNeutral(tx)
@@ -137,11 +139,11 @@ export function TxRow({ tx, onClick, selected, onSelect, raw = false, view }: { 
     <div className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 md:px-4">
       {onSelect && <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} />}
       <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onClick}>
-        <div className="w-10 shrink-0 text-xs leading-tight text-slate-500 tnum">{fmtDate(tx.date, locale).slice(0, 5)}</div>
+        <div className={cls('w-10 shrink-0 text-xs leading-tight text-slate-500 tnum dark:text-slate-400', grouped && 'hidden sm:block')}>{fmtDate(tx.date, locale).slice(0, 5)}</div>
         {tx.merchant ? <MerchantLogo m={tx.merchant} /> : <TxIcon tx={tx} />}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{(raw ? null : tx.merchant?.name) || tx.counterparty || tx.description}</div>
-          <div className="flex items-center gap-1.5 truncate text-xs text-slate-500">
+          <div className="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
             <StateBadge tx={tx} />
             {tx.receipts.length > 0 && <Paperclip className="h-3 w-3 shrink-0" />}
             {tx.invoice && <FileText className="h-3 w-3 shrink-0" />}
@@ -287,7 +289,7 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
           : tx.reconciled ? <Badge color="blue"><Link2 className="h-3 w-3" /> {t('reconciled')}</Badge>
           : <>
               <Badge color="amber">{t('not_reconciled')}</Badge>
-              <button className="text-slate-500 underline" onClick={() => offStatement.mutate(true)} title={t('checks_off_help')}>{t('checks_off')}</button>
+              <button className="text-slate-500 dark:text-slate-400 underline" onClick={() => offStatement.mutate(true)} title={t('checks_off_help')}>{t('checks_off')}</button>
             </>)}
         <span className="text-slate-400">#{tx.id}</span>
       </div>
@@ -326,7 +328,7 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
           </div>
         </div>
         <div className="space-y-2">
-          <div className="hidden grid-cols-[1fr_7rem_7rem_2rem] gap-2 px-1 text-xs text-slate-500 md:grid">
+          <div className="hidden grid-cols-[1fr_7rem_7rem_2rem] gap-2 px-1 text-xs text-slate-500 dark:text-slate-400 md:grid">
             <span>{t('account')}</span>
             <span className="text-right">{t('debit')}</span>
             <span className="text-right">{t('credit')}</span>
@@ -341,15 +343,25 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
                     {isLocked ? (
                       <div className="flex items-center gap-2 px-2 py-2 text-sm">
                         <Lock className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="truncate">{accountLabel(l.account_id ? byId.get(l.account_id) : undefined)}</span>
+                        {l.account_id && byId.get(l.account_id)
+                          ? <AccountLink account={byId.get(l.account_id)!} className="truncate">{accountLabel(byId.get(l.account_id))}</AccountLink>
+                          : <span className="truncate">{accountLabel(undefined)}</span>}
                       </div>
                     ) : (
-                      <AccountPicker value={l.account_id} onChange={(id) => upd(l.key, { account_id: id })} />
+                      <div className="flex items-center gap-1">
+                        <AccountPicker className="min-w-0 flex-1" value={l.account_id} onChange={(id) => upd(l.key, { account_id: id })} />
+                        {l.account_id && byId.get(l.account_id) && (
+                          <Link to={accountPath(byId.get(l.account_id)!)} title={t('open_account')} aria-label={t('open_account')} className="btn-ghost shrink-0 p-2">
+                            <ArrowUpRight className="h-4 w-4" />
+                          </Link>
+                        )}
+                      </div>
                     )}
                   </div>
                   <input inputMode="decimal" className="input text-right tnum" placeholder={t('debit')} value={l.debit} disabled={isLocked} onChange={(e) => setAmount(l.key, 'debit', e.target.value)} />
                   <input inputMode="decimal" className="input text-right tnum" placeholder={t('credit')} value={l.credit} disabled={isLocked} onChange={(e) => setAmount(l.key, 'credit', e.target.value)} />
-                  <div className="col-span-2 flex justify-end gap-1 md:col-span-1">
+                  {/* actions, when there are any on phones (the column stays on larger screens) */}
+                  <div className={cls('col-span-2 flex justify-end gap-1 md:col-span-1', (isLocked || (diff === 0 && lines.length <= 2)) && 'hidden md:flex')}>
                     {!isLocked && diff !== 0 && (
                       <button type="button" title="=" className="btn-ghost p-1.5" onClick={() => absorb(l.key)}>
                         <Scale className="h-4 w-4" />
@@ -366,7 +378,7 @@ export function TxEditor({ tx, onDone, compact = false }: { tx: Transaction; onD
                   <input className="input mt-2 py-1.5 text-sm md:mt-1" placeholder={t('memo')} value={l.memo} onChange={(e) => upd(l.key, { memo: e.target.value })} />
                 )}
                 {isLocked && l.orig_amount && (
-                  <div className="px-2 pt-1 text-xs text-slate-500">
+                  <div className="px-2 pt-1 text-xs text-slate-500 dark:text-slate-400">
                     {money(l.orig_amount)} {l.orig_currency}
                   </div>
                 )}
@@ -536,7 +548,7 @@ function PersonSheet({ open, onClose, lines, payKey, onApply }: { open: boolean;
 
   return (
     <Sheet open={open} onClose={onClose} title={t('advance_for')}>
-      <p className="mb-3 text-sm text-slate-500">{t('advance_help')}</p>
+      <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{t('advance_help')}</p>
       <div className="space-y-3">
         <Field label={t('person')}>
           <AccountPicker value={person} onChange={(id) => setPerson(id)} kinds={['receivable']} />
@@ -613,7 +625,7 @@ function MatchSheet({ tx, onClose, onLink }: { tx: Transaction; onClose: () => v
   return (
     <Sheet open onClose={onClose} title={t('candidates')}>
       {q.isLoading && <div className="py-6 text-center text-slate-400">{t('loading')}</div>}
-      {q.data && !q.data.length && <p className="text-sm text-slate-500">{t('no_candidates')}</p>}
+      {q.data && !q.data.length && <p className="text-sm text-slate-500 dark:text-slate-400">{t('no_candidates')}</p>}
       {q.data?.map((x) => (
         <div key={x.line_id} className="mb-3">
           {q.data.length > 1 && <div className="label">{x.account_code} {x.account_name}</div>}
@@ -621,7 +633,7 @@ function MatchSheet({ tx, onClose, onLink }: { tx: Transaction; onClose: () => v
             <div key={e.id} className="flex items-center gap-3 border-b border-slate-100 py-2 text-sm dark:border-slate-800">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{e.counterparty || e.description}</div>
-                <div className="truncate text-xs text-slate-500">{fmtDate(e.booking_date, locale)} · {e.description}</div>
+                <div className="truncate text-xs text-slate-500 dark:text-slate-400">{fmtDate(e.booking_date, locale)} · {e.description}</div>
                 {e.merge_with && <div className="text-xs text-amber-700 dark:text-amber-400">{t('link_merges', { id: e.merge_with.id })}</div>}
               </div>
               <Money value={e.amount} sign colored />
@@ -762,7 +774,7 @@ function BulkMoveSheet({ open, ids, onClose, onDone }: { open: boolean; ids: num
     <Sheet open={open} onClose={onClose} title={t('bulk_title', { n: ids.length })}>
       <div className="space-y-4">
         <Segmented value={mode} onChange={setMode} options={[{ value: 'counter', label: t('bulk_mode_counter') }, { value: 'replace', label: t('bulk_mode_replace') }]} />
-        <p className="text-xs text-slate-500">{mode === 'counter' ? t('bulk_counter_help') : t('bulk_replace_help')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{mode === 'counter' ? t('bulk_counter_help') : t('bulk_replace_help')}</p>
         {mode === 'replace' && (
           <Field label={t('bulk_from')}>
             <AccountPicker value={from} onChange={(id) => setFrom(id)} />

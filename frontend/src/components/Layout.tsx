@@ -51,7 +51,7 @@ export function Layout() {
           <img src="/favicon.svg" className="h-8 w-8" alt="" />
           <div>
             <div className="font-semibold leading-tight">Finn</div>
-            <div className="max-w-[10rem] truncate text-xs text-slate-500">{me.data?.ledger.name}</div>
+            <div className="max-w-[10rem] truncate text-xs text-slate-500 dark:text-slate-400">{me.data?.ledger.name}</div>
           </div>
         </div>
         <nav className="flex-1 space-y-0.5">
@@ -70,7 +70,7 @@ export function Layout() {
           ))}
         </nav>
         {me.data?.features.auth === 'oidc' && (
-          <a href="/api/auth/logout" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <a href="/api/auth/logout" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
             <LogOut className="h-4 w-4" /> {t('logout')}
           </a>
         )}
@@ -86,7 +86,7 @@ export function Layout() {
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 md:hidden">
         <div className="grid grid-cols-5">
           {mobileTabs.map(({ to, key, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cls('relative flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive ? 'text-brand-700 dark:text-brand-200' : 'text-slate-500')}>
+            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cls('relative flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive ? 'text-brand-700 dark:text-brand-200' : 'text-slate-500 dark:text-slate-400')}>
               {key === 'nav_new' ? (
                 <span className="-mt-1 flex h-9 w-9 items-center justify-center rounded-full bg-brand-700 text-white shadow">
                   <Icon className="h-5 w-5" />
@@ -98,7 +98,7 @@ export function Layout() {
               {key === 'nav_review' && count > 0 && <span className="absolute right-[22%] top-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white">{count}</span>}
             </NavLink>
           ))}
-          <NavLink to="/more" className={cls('flex flex-col items-center gap-0.5 py-2 text-[11px]', moreActive ? 'text-brand-700 dark:text-brand-200' : 'text-slate-500')}>
+          <NavLink to="/more" className={cls('flex flex-col items-center gap-0.5 py-2 text-[11px]', moreActive ? 'text-brand-700 dark:text-brand-200' : 'text-slate-500 dark:text-slate-400')}>
             <Menu className="h-5 w-5" />
             {t('nav_more')}
           </NavLink>
@@ -118,7 +118,7 @@ export function MoreMenu() {
       <div className="card divide-y divide-slate-100 dark:divide-slate-800">
         {items.slice(4).map(({ to, key, icon: Icon }) => (
           <NavLink key={to} to={to} className="flex items-center gap-3 px-4 py-3.5">
-            <Icon className="h-5 w-5 text-slate-500" /> <span className="flex-1">{t(key)}</span>
+            <Icon className="h-5 w-5 text-slate-500 dark:text-slate-400" /> <span className="flex-1">{t(key)}</span>
             {key === 'nav_reconcile' && checkErrors > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{checkErrors}</span>}
           </NavLink>
         ))}
@@ -128,7 +128,7 @@ export function MoreMenu() {
           </a>
         )}
       </div>
-      <p className="px-1 pt-2 text-xs text-slate-500">{t('install_app')}</p>
+      <p className="px-1 pt-2 text-xs text-slate-500 dark:text-slate-400">{t('install_app')}</p>
     </div>
   )
 }

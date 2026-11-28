@@ -51,9 +51,9 @@ export function ContactSheet({ contact, open, onClose, onSaved }: { contact?: Co
         <Field label={t('street')} className="col-span-4"><input className="input" maxLength={70} value={f.street} onChange={(e) => set({ street: e.target.value })} /></Field>
         <Field label={t('building_no')} className="col-span-2"><input className="input" maxLength={16} value={f.building} onChange={(e) => set({ building: e.target.value })} /></Field>
         <Field label={t('postcode')} className="col-span-2"><input className="input" maxLength={16} value={f.postcode} onChange={(e) => set({ postcode: e.target.value })} /></Field>
-        <Field label={t('town')} className="col-span-3"><input className="input" maxLength={35} value={f.town} onChange={(e) => set({ town: e.target.value })} /></Field>
-        <Field label={t('country')} className="col-span-1"><input className="input uppercase" maxLength={2} value={f.country} onChange={(e) => set({ country: e.target.value.toUpperCase() })} /></Field>
-        <p className="col-span-6 -mt-1 text-xs text-slate-500">{t('ct_address_help')}</p>
+        <Field label={t('town')} className="col-span-4 sm:col-span-3"><input className="input" maxLength={35} value={f.town} onChange={(e) => set({ town: e.target.value })} /></Field>
+        <Field label={t('country')} className="col-span-2 sm:col-span-1"><input className="input uppercase" maxLength={2} value={f.country} onChange={(e) => set({ country: e.target.value.toUpperCase() })} /></Field>
+        <p className="col-span-6 -mt-1 text-xs text-slate-500 dark:text-slate-400">{t('ct_address_help')}</p>
         <Field label={t('ct_their_iban')} className="col-span-6 md:col-span-4" hint={t('ct_their_iban_help')}><input className="input font-mono" value={f.iban} onChange={(e) => set({ iban: e.target.value })} /></Field>
         <Field label={t('ct_language')} className="col-span-6 md:col-span-2">
           <select className="input" value={f.locale} onChange={(e) => set({ locale: e.target.value })}>
@@ -79,14 +79,14 @@ export function ShareSheet({ contact, open, onClose }: { contact: Contact; open:
   return (
     <Sheet open={open} onClose={onClose} title={t('ct_share')}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-500">{t('ct_share_help')}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('ct_share_help')}</p>
         {url ? (
           <>
             <div className="flex gap-2">
               <input className="input min-w-0 flex-1 font-mono text-xs" readOnly value={url} onFocus={(e) => e.target.select()} />
               <CopyButton text={url} />
             </div>
-            {contact.shared_at && <p className="text-xs text-slate-500">{t('ct_shared_on', { d: fmtDate(contact.shared_at.slice(0, 10), locale) })}</p>}
+            {contact.shared_at && <p className="text-xs text-slate-500 dark:text-slate-400">{t('ct_shared_on', { d: fmtDate(contact.shared_at.slice(0, 10), locale) })}</p>}
             <div className="flex flex-wrap gap-2">
               <a className="btn-secondary flex-1" href={url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> {t('ct_share_open')}</a>
               {typeof navigator.share === 'function' && <button className="btn-secondary flex-1" onClick={() => navigator.share({ title: contact.name, url }).catch(() => {})}><Share2 className="h-4 w-4" /> {t('ct_share_send')}</button>}
@@ -132,7 +132,7 @@ export function EmailSheet({ contactId, invoiceId, open, onClose, onSent }: { co
           <Field label={t('ct_email_to')}><input type="email" className="input" value={f.to} onChange={(e) => setF((x) => ({ ...x, to: e.target.value }))} /></Field>
           <Field label={t('ct_email_subject')}><input className="input" value={f.subject} onChange={(e) => setF((x) => ({ ...x, subject: e.target.value }))} /></Field>
           <Field label={t('ct_email_body')}><textarea className="input min-h-[260px] font-mono text-xs leading-relaxed" value={f.body} onChange={(e) => setF((x) => ({ ...x, body: e.target.value }))} /></Field>
-          {d.data.attach && <p className="text-xs text-slate-500">{t('ct_email_attach', { n: d.data.attach })}</p>}
+          {d.data.attach && <p className="text-xs text-slate-500 dark:text-slate-400">{t('ct_email_attach', { n: d.data.attach })}</p>}
           {!hasLink && <button className="btn-ghost text-sm" disabled={share.isPending} onClick={() => share.mutate()}><Link2 className="h-4 w-4" /> {t('ct_email_add_link')}</button>}
           <button className="btn-primary w-full" disabled={!d.data.can_send || !f.to.trim() || !f.subject.trim() || send.isPending} onClick={() => send.mutate()}>
             {send.isPending ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />} {t('ct_email_send')}
@@ -156,16 +156,16 @@ export function ContactCard({ accountId }: { accountId: number }) {
   return (
     <div className="card space-y-3 p-4">
       <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:text-slate-400 dark:bg-slate-800">
           {c.kind === 'organisation' ? <Building2 className="h-4 w-4" /> : <User className="h-4 w-4" />}
         </span>
         <div className="min-w-0 flex-1 space-y-0.5 text-sm">
           {c.email ? <a className="flex items-center gap-1.5 truncate underline-offset-2 hover:underline" href={`mailto:${c.email}`}><Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />{c.email}</a>
             : <div className="text-slate-400">{t('ct_no_email')}</div>}
           {c.phone && <a className="flex items-center gap-1.5" href={`tel:${c.phone.replace(/\s/g, '')}`}><Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />{c.phone}</a>}
-          {address && <div className="text-slate-500">{address}</div>}
-          {c.iban && <div className="font-mono text-xs text-slate-500">IBAN {c.iban.replace(/(.{4})/g, '$1 ').trim()}</div>}
-          {c.notes && <div className="whitespace-pre-line text-xs text-slate-500">{c.notes}</div>}
+          {address && <div className="text-slate-500 dark:text-slate-400">{address}</div>}
+          {c.iban && <div className="font-mono text-xs text-slate-500 dark:text-slate-400">IBAN {c.iban.replace(/(.{4})/g, '$1 ').trim()}</div>}
+          {c.notes && <div className="whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">{c.notes}</div>}
         </div>
         <button className="btn-ghost p-1.5" title={t('edit')} aria-label={t('edit')} onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /></button>
       </div>

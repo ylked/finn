@@ -15,7 +15,7 @@ export function HistoryPage() {
   return (
     <div className="space-y-4">
       <PageTitle>{t('nav_history')}</PageTitle>
-      <p className="text-sm text-slate-500">{t('hist_help')}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t('hist_help')}</p>
       <Chips
         value={actor}
         onChange={setActor}
@@ -27,7 +27,7 @@ export function HistoryPage() {
           { value: 'import,merge', label: t('hist_imports') },
         ]}
       />
-      {!q.data ? <Spinner /> : !q.data.length ? <p className="text-sm text-slate-500">{t('hist_none')}</p> : (
+      {!q.data ? <Spinner /> : !q.data.length ? <p className="text-sm text-slate-500 dark:text-slate-400">{t('hist_none')}</p> : (
         <div className="card divide-y divide-slate-100 px-4 dark:divide-slate-800">
           {q.data.map((e) => <EventRow key={e.id} e={e} showEntry onOpen={setOpenTx} onUndone={() => q.refetch()} />)}
         </div>

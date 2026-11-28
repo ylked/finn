@@ -46,13 +46,13 @@ export function Accounts() {
   return (
     <div>
       <PageTitle actions={<button className="btn-primary" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> {t('new_account')}</button>}>{t('chart')}</PageTitle>
-      <label className="mb-3 flex items-center gap-2 text-sm text-slate-500">
+      <label className="mb-3 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
         <input type="checkbox" className="accent-brand-700" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {t('show_inactive')}
       </label>
       {isLoading ? (
         <Spinner />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {TYPES.map((ty) => (
             <div key={ty} className="card overflow-hidden py-1">
               <div className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t(`type_${ty}`)}</div>
@@ -117,14 +117,14 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
             <div className="font-medium">{t('ledger_vs_statement', { d: fmtDate(rec.data.statement_date, locale) })}</div>
             <div className="flex justify-between"><span>{t('statement_balance')}</span><Money value={rec.data.closing_balance} /></div>
             <div className="flex justify-between"><span>{t('balance')}</span><Money value={rec.data.ledger_balance} /></div>
-            {num(rec.data.in_transit) !== 0 && <div className="flex justify-between text-slate-500"><span>{t('rec_in_transit')}</span><Money value={rec.data.in_transit} /></div>}
+            {num(rec.data.in_transit) !== 0 && <div className="flex justify-between text-slate-500 dark:text-slate-400"><span>{t('rec_in_transit')}</span><Money value={rec.data.in_transit} /></div>}
             <div className="flex justify-between font-medium"><span>{t('difference')}</span><Money value={rec.data.difference} /></div>
             {num(rec.data.difference) !== 0 && !!rec.data.unbacked?.length && (
               <div className="mt-2 space-y-1 border-t border-amber-200 pt-2 dark:border-amber-900">
                 <div className="text-xs text-slate-600 dark:text-slate-400">{t('unbacked_help')}</div>
                 {rec.data.unbacked.map((u) => (
                   <Link key={u.transaction_id} to={`/transactions?account_id=${account!.id}&open=${u.transaction_id}`} className="flex items-center gap-2 rounded-lg px-1 py-1 hover:bg-amber-100 dark:hover:bg-amber-900/40">
-                    <span className="shrink-0 text-xs text-slate-500">{fmtDate(u.date, locale)}</span>
+                    <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(u.date, locale)}</span>
                     <span className="min-w-0 flex-1 truncate">{u.description || '—'}</span>
                     <Money value={u.amount} colored />
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -173,7 +173,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
         {account && !account.is_group && (account.type === 'asset' || account.type === 'liability') && account.kind !== 'equity' && account.kind !== 'suspense' && (
           <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
             <div className="text-sm font-medium">{t('opening_balance')}</div>
-            <p className="text-xs text-slate-500">{t('opening_help')}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('opening_help')}</p>
             <div className="grid grid-cols-2 gap-2">
               <input inputMode="decimal" className="input text-right" placeholder="0.00" value={opening.amount} onChange={(e) => setOpening({ ...opening, amount: e.target.value })} />
               <input type="date" className="input" value={opening.date} onChange={(e) => setOpening({ ...opening, date: e.target.value })} />
