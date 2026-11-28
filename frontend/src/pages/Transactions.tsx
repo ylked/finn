@@ -70,7 +70,7 @@ export function Transactions() {
         {acc ? `${acc.code} ${acc.name}` : t('transactions')}
       </PageTitle>
       {acc && (
-        <div className="mb-3 text-sm text-slate-500">
+        <div className="mb-3 text-sm text-slate-500 dark:text-slate-400">
           {t('balance')}: <Money value={acc.balance} className="font-semibold text-slate-900 dark:text-slate-100" />
         </div>
       )}
@@ -116,7 +116,7 @@ export function Transactions() {
           ]}
         />
       </div>
-      <div className="mb-2 text-xs text-slate-500">{total} {t('transactions').toLowerCase()}</div>
+      <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">{total} {t('transactions').toLowerCase()}</div>
       {q.isLoading ? (
         <Spinner />
       ) : !items.length ? (
@@ -125,13 +125,13 @@ export function Transactions() {
         <div className="card overflow-hidden">
           {groups.map(([date, txs]) => (
             <div key={date}>
-              <div className="sticky top-0 z-10 bg-slate-50/95 px-4 py-1 text-xs font-medium text-slate-500 backdrop-blur dark:bg-slate-950/90">{fmtDate(date, locale)}</div>
+              <div className="sticky top-0 z-10 bg-slate-50/95 px-4 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 backdrop-blur dark:bg-slate-950/90">{fmtDate(date, locale)}</div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {txs.map((tx) =>
                   sel.active ? (
-                    <TxRow key={tx.id} tx={tx} view={view} selected={sel.has(tx.id)} onSelect={(v) => sel.toggle(tx.id, v)} onClick={() => sel.toggle(tx.id)} />
+                    <TxRow key={tx.id} tx={tx} view={view} grouped selected={sel.has(tx.id)} onSelect={(v) => sel.toggle(tx.id, v)} onClick={() => sel.toggle(tx.id)} />
                   ) : (
-                    <TxRow key={tx.id} tx={tx} view={view} onClick={() => setOpen(tx.id)} />
+                    <TxRow key={tx.id} tx={tx} view={view} grouped onClick={() => setOpen(tx.id)} />
                   ),
                 )}
               </div>

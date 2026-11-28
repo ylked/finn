@@ -147,7 +147,7 @@ export function NewEntry() {
                   />
                   {splits.length > 1 &&
                     (i === 0 ? (
-                      <div className="w-24 text-right text-sm text-slate-500 tnum">{money(splitAmounts[0])}</div>
+                      <div className="w-24 text-right text-sm text-slate-500 dark:text-slate-400 tnum">{money(splitAmounts[0])}</div>
                     ) : (
                       <input inputMode="decimal" className="input w-24 text-right tnum" value={s.amount} onChange={(e) => setSplits((xs) => xs.map((x) => (x.key === s.key ? { ...x, amount: e.target.value } : x)))} />
                     ))}
@@ -201,7 +201,7 @@ export function NewEntry() {
           </button>
         </div>
 
-        <p className="text-xs text-slate-500">{t('expected_match')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('expected_match')}</p>
         <button className="btn-primary w-full py-3" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
           {t('save')}
         </button>

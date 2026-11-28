@@ -132,7 +132,7 @@ function ChartTip({ active, payload, label, fmtLabel }: { active?: boolean; payl
   if (!active || !payload?.length) return null
   return (
     <div className="rounded-xl bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-      <div className="text-slate-500">{fmtLabel(String(label))}</div>
+      <div className="text-slate-500 dark:text-slate-400">{fmtLabel(String(label))}</div>
       <div className="text-sm font-semibold tnum">{money(payload[0].value)}</div>
     </div>
   )
@@ -176,7 +176,7 @@ export function WeekdayBars({ data }: { data: { day: number; amount: number | st
   const top = rows.reduce((a, b) => (b.value > a.value ? b : a), rows[0])
   return (
     <div>
-      {top && top.value > 0 && <p className="mb-2 text-sm text-slate-500">{t('weekday_top', { day: top.day })}</p>}
+      {top && top.value > 0 && <p className="mb-2 text-sm text-slate-500 dark:text-slate-400">{t('weekday_top', { day: top.day })}</p>}
       <div className="h-40">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ left: -12, right: 4, top: 4 }}>
@@ -195,9 +195,9 @@ export function WeekdayBars({ data }: { data: { day: number; amount: number | st
 export function Kpi({ label, value, sub, className = '' }: { label: string; value: ReactNode; sub?: ReactNode; className?: string }) {
   return (
     <div className={cls('card p-4', className)}>
-      <div className="text-xs text-slate-500">{label}</div>
+      <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
       <div className="mt-0.5 text-xl font-semibold tracking-tight md:text-2xl">{value}</div>
-      {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
+      {sub && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{sub}</div>}
     </div>
   )
 }
@@ -311,7 +311,7 @@ export function Insights() {
                       <div className="flex items-baseline justify-between gap-2 text-sm">
                         <span className="min-w-0 truncate">{r.name}</span>
                         <span className="flex shrink-0 items-baseline gap-2">
-                          <span className="text-xs text-slate-500 tnum">{Math.round(share * 100)}%</span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 tnum">{Math.round(share * 100)}%</span>
                           <Money value={r.amount} className="font-medium" />
                         </span>
                       </div>
@@ -320,7 +320,7 @@ export function Insights() {
                       </div>
                     </button>
                       {active && (
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span>{t('n_entries', { n: r.count })} · <Delta now={num(r.amount)} prev={num(r.prev)} /></span>
                           <Link
                             to={`/transactions${qs({ account_id: r.id, date_from: d.period.start, date_to: d.period.end })}`}
@@ -341,9 +341,9 @@ export function Insights() {
               <div className="card p-4">
                 <div className="mb-1 flex items-baseline justify-between gap-2">
                   <h2 className="truncate text-sm font-semibold">{sel ? t('monthly_of', { name: sel.name }) : t('monthly_spending')}</h2>
-                  {sel && <button className="text-xs text-slate-500 underline" onClick={() => setSelected(null)}>{t('show_all')}</button>}
+                  {sel && <button className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => setSelected(null)}>{t('show_all')}</button>}
                 </div>
-                <p className="mb-2 text-xs text-slate-500">{t('tap_month')}</p>
+                <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">{t('tap_month')}</p>
                 <MonthlyBars data={series} onPick={p.toMonth} highlight={p.mode === 'month' ? p.start?.slice(0, 7) : undefined} />
               </div>
 
@@ -360,7 +360,7 @@ export function Insights() {
             <div className="card p-4">
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <h2 className="text-sm font-semibold">{t('top_merchants')}</h2>
-                <Link to="/insights/merchants" className="text-xs text-slate-500 underline">{t('see_all')}</Link>
+                <Link to="/insights/merchants" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">{t('see_all')}</Link>
               </div>
               {!merchants.length && <p className="py-6 text-center text-sm text-slate-400">{t('no_merchants')}</p>}
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -372,7 +372,7 @@ export function Insights() {
                 <button className="btn-ghost mt-2 w-full text-sm" onClick={() => setAllMerchants(true)}>{t('show_more')}</button>
               )}
               {total > 0 && (
-                <p className="mt-2 text-xs text-slate-500">{t('merchant_coverage', { p: Math.min(100, Math.round((num(d.totals.with_merchant) / total) * 100)) })}</p>
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('merchant_coverage', { p: Math.min(100, Math.round((num(d.totals.with_merchant) / total) * 100)) })}</p>
               )}
             </div>
 
@@ -386,7 +386,7 @@ export function Insights() {
                       <MerchantLogo m={x.merchant} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{x.merchant?.name || x.label}</div>
-                        <div className="truncate text-xs text-slate-500">{fmtDate(x.date, locale)} · {x.account.name}</div>
+                        <div className="truncate text-xs text-slate-500 dark:text-slate-400">{fmtDate(x.date, locale)} · {x.account.name}</div>
                       </div>
                       <Money value={x.amount} className="text-sm font-medium" />
                     </button>
@@ -398,7 +398,7 @@ export function Insights() {
                 {!d.largest.length && <p className="py-6 text-center text-sm text-slate-400">{t('no_spending')}</p>}
               </div>
               {(d.hidden.count > 0 || d.hidden.accounts.length > 0) && (
-                <button className="mt-2 flex w-full items-center gap-2 text-left text-xs text-slate-500 hover:underline" onClick={() => setShowHidden(true)}>
+                <button className="mt-2 flex w-full items-center gap-2 text-left text-xs text-slate-500 dark:text-slate-400 hover:underline" onClick={() => setShowHidden(true)}>
                   <EyeOff className="h-3.5 w-3.5 shrink-0" />
                   {t('hidden_summary', { n: d.hidden.count, v: money(d.hidden.amount) })}
                 </button>
@@ -431,7 +431,7 @@ function HideSheet({ x, onClose }: { x: Largest; onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title={t('stats_hide')}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-500">{t('stats_hidden_help')}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('stats_hidden_help')}</p>
         <button className="btn-secondary w-full justify-start" onClick={() => hide.mutate('tx')}>
           <EyeOff className="h-4 w-4" /> {t('hide_this_entry', { name: x.merchant?.name || x.label })}
         </button>
@@ -460,7 +460,7 @@ function HiddenSheet({ hidden, start, end, onClose }: { hidden: Overview['hidden
   return (
     <Sheet open onClose={onClose} title={t('hidden_title')}>
       <div className="space-y-4">
-        <p className="text-sm text-slate-500">{t('stats_hidden_help')}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('stats_hidden_help')}</p>
         {hidden.accounts.length > 0 && (
           <div>
             <div className="label">{t('hidden_categories')}</div>
@@ -564,16 +564,16 @@ export function BalanceCard({ start, end, forecastable = true, compactView = fal
         <>
           <div className="mb-3 grid grid-cols-3 gap-2">
             <div>
-              <div className="text-xs text-slate-500">{t('balance_now')}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{t('balance_now')}</div>
               <Money value={b.closing} className="text-lg font-semibold" />
             </div>
             <div>
-              <div className="text-xs text-slate-500">{t('balance_change')}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{t('balance_change')}</div>
               <Money value={b.change} sign colored className="text-lg font-semibold" />
             </div>
             {fc && last ? (
               <div>
-                <div className="text-xs text-slate-500">{t('forecast_on', { d: dfmt(ts(last.date), false) })}</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">{t('forecast_on', { d: dfmt(ts(last.date), false) })}</div>
                 <Money value={last.balance} className="text-lg font-semibold text-slate-500 dark:text-slate-400" />
               </div>
             ) : <div />}
@@ -601,7 +601,7 @@ export function BalanceCard({ start, end, forecastable = true, compactView = fal
                       const isF = p.dataKey === 'forecast' && !payload.some((x) => x.dataKey === 'balance' && x.value != null)
                       return (
                         <div className="rounded-xl bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-                          <div className="text-slate-500">{dfmt(Number(label))}{isF && ` · ${t('forecast')}`}</div>
+                          <div className="text-slate-500 dark:text-slate-400">{dfmt(Number(label))}{isF && ` · ${t('forecast')}`}</div>
                           <div className="text-sm font-semibold tnum">{money(Number(p.value))}</div>
                         </div>
                       )
@@ -614,7 +614,7 @@ export function BalanceCard({ start, end, forecastable = true, compactView = fal
             </div>
           )}
           {fc && (
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
               {t('forecast_note', { v: money(fc.monthly_trend, { sign: true }), n: fc.months_used })}
               {num(fc.open_invoices) > 0 && ' ' + t('forecast_invoices', { v: money(fc.open_invoices) })}
             </p>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, FilePlus2, FileText, Link2, Mail, Sparkles, Unlink, UserPlus } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, FilePlus2, FileText, Link2, List, Mail, Sparkles, Unlink, UserPlus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ContactCard, ContactSheet, useContacts } from '../components/Contact'
@@ -35,7 +35,7 @@ export function OpenItemsPage() {
     <button key={key} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => select(key)}>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 truncate text-sm font-medium">{name} <span className="font-mono text-xs font-normal text-slate-400">{code}</span>{extra}</div>
-        <div className="text-xs text-slate-500">
+        <div className="text-xs text-slate-500 dark:text-slate-400">
           {v > 0 ? t('oi_owes_me') : v < 0 ? t('oi_i_owe_them') : t('oi_settled_up')}
           {n > 0 && <> · {t('oi_n_open', { n })}</>}
         </div>
@@ -48,15 +48,15 @@ export function OpenItemsPage() {
   return (
     <div className="space-y-4">
       <PageTitle actions={<button className="btn-secondary" onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" /> {t('ct_new')}</button>}>{t('nav_open_items')}</PageTitle>
-      <p className="text-sm text-slate-500">{t('oi_help')}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t('oi_help')}</p>
       {q.isLoading || !q.data || !contacts.data ? <Spinner /> : (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <div className="card p-3 md:p-4"><div className="text-xs text-slate-500">{t('oi_owed_to_me')}</div><Money value={q.data.owed_to_me} className="text-lg font-semibold text-emerald-700 dark:text-emerald-400 md:text-xl" /></div>
-            <div className="card p-3 md:p-4"><div className="text-xs text-slate-500">{t('oi_i_owe')}</div><Money value={q.data.i_owe} className="text-lg font-semibold text-red-600 dark:text-red-400 md:text-xl" /></div>
+            <div className="card p-3 md:p-4"><div className="text-xs text-slate-500 dark:text-slate-400">{t('oi_owed_to_me')}</div><Money value={q.data.owed_to_me} className="text-lg font-semibold text-emerald-700 dark:text-emerald-400 md:text-xl" /></div>
+            <div className="card p-3 md:p-4"><div className="text-xs text-slate-500 dark:text-slate-400">{t('oi_i_owe')}</div><Money value={q.data.i_owe} className="text-lg font-semibold text-red-600 dark:text-red-400 md:text-xl" /></div>
           </div>
           <section className="space-y-2">
-            <h2 className="text-sm font-semibold">{t('ct_people')} <span className="font-normal text-slate-500">({people.length})</span></h2>
+            <h2 className="text-sm font-semibold">{t('ct_people')} <span className="font-normal text-slate-500 dark:text-slate-400">({people.length})</span></h2>
             {!people.length ? <Empty>{t('oi_none')}</Empty> : <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">{people.map(contactRow)}</div>}
           </section>
           {orgs.length > 0 && (
@@ -107,13 +107,15 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
 
   return (
     <div className="space-y-4 pb-20">
-      <button className="inline-flex items-center gap-1 text-sm text-slate-500" onClick={onBack}><ArrowLeft className="h-4 w-4" /> {t('nav_open_items')}</button>
-      <PageTitle>{d.account.name} <span className="font-mono text-sm font-normal text-slate-400">{d.account.code}</span></PageTitle>
+      <button className="inline-flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400" onClick={onBack}><ArrowLeft className="h-4 w-4" /> {t('nav_open_items')}</button>
+      <PageTitle actions={<Link to={`/transactions?account_id=${d.account.id}`} className="btn-secondary text-sm"><List className="h-4 w-4" /> {t('transactions')}</Link>}>
+        {d.account.name} <span className="font-mono text-sm font-normal text-slate-400">{d.account.code}</span>
+      </PageTitle>
       <div className="card flex items-center gap-3 p-4">
-        <div className="flex-1 text-sm text-slate-500">{bal > 0 ? t('oi_owes_me') : bal < 0 ? t('oi_i_owe_them') : t('oi_settled_up')}</div>
+        <div className="flex-1 text-sm text-slate-500 dark:text-slate-400">{bal > 0 ? t('oi_owes_me') : bal < 0 ? t('oi_i_owe_them') : t('oi_settled_up')}</div>
         <Money value={Math.abs(bal)} className={cls('text-xl font-semibold', bal > 0 ? 'text-emerald-700 dark:text-emerald-400' : bal < 0 ? 'text-red-600 dark:text-red-400' : '')} />
       </div>
-      <p className="text-xs text-slate-500">{t('oi_sign_help')}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{t('oi_sign_help')}</p>
       {d.account.kind === 'receivable' && <ContactCard accountId={d.account.id} />}
 
       {d.suggestions.length > 0 && (
@@ -129,13 +131,13 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
       )}
 
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold">{t('oi_open')} <span className="font-normal text-slate-500">({d.open.length})</span></h2>
+        <h2 className="text-sm font-semibold">{t('oi_open')} <span className="font-normal text-slate-500 dark:text-slate-400">({d.open.length})</span></h2>
         {!d.open.length ? <p className="card p-3 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="mr-1 inline h-4 w-4" />{t('oi_nothing_open')}</p> : (
           <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">
             {d.open.map((l) => <LineRow key={l.line_id} l={l} onOpen={setOpenTx} selected={sel.has(l.line_id)} onSelect={() => toggle(l.line_id)} />)}
           </div>
         )}
-        {d.open.length > 0 && <p className="text-xs text-slate-500">{t('oi_select_help')}</p>}
+        {d.open.length > 0 && <p className="text-xs text-slate-500 dark:text-slate-400">{t('oi_select_help')}</p>}
       </section>
 
       {d.partial.length > 0 && (
@@ -154,15 +156,15 @@ function AccountItems({ id, onBack }: { id: number; onBack: () => void }) {
               <Link key={i.invoice_id} to={`/invoices?dir=${i.direction}&open=${i.invoice_id}`} className="flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <FileText className="h-4 w-4 shrink-0 text-slate-400" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{t('invoice')} {i.number ?? ''} {i.name && <span className="font-normal text-slate-500">· {i.name}</span>}</div>
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <div className="truncate font-medium">{t('invoice')} {i.number ?? ''} {i.name && <span className="font-normal text-slate-500 dark:text-slate-400">· {i.name}</span>}</div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <InvoiceStatus inv={{ status: i.status, overdue: i.overdue, reading: false, days_left: null, direction: i.direction }} />
                     {i.issue_date && fmtDate(i.issue_date, locale)} · {t('oi_n_payments', { n: Math.max(0, i.lines.length - 1) })}
                   </div>
                 </div>
                 <div className="text-right">
                   <Money value={i.amount} className="font-medium" />
-                  {num(i.open) !== 0 && i.status !== 'draft' && <div className="text-xs text-slate-500">{t('inv_remaining')} {money(i.open)}</div>}
+                  {num(i.open) !== 0 && i.status !== 'draft' && <div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_remaining')} {money(i.open)}</div>}
                 </div>
               </Link>
             ))}
@@ -199,13 +201,13 @@ function MatchCard({ m, onOpen, busy, onUnmatch, sel, toggle }: { m: OpenMatch; 
   const { t, locale } = useI18n()
   return (
     <div className="card space-y-1 p-3">
-      <div className="flex items-center gap-2 text-xs text-slate-500">
+      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
         {m.closed ? <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('oi_closed')}</Badge> : <Badge color="amber">{t('oi_left')} {money(m.open)}</Badge>}
         <span className="flex-1">{fmtDate(m.date, locale)}</span>
         <button className="btn-ghost p-1.5" title={t('oi_unmatch')} aria-label={t('oi_unmatch')} disabled={busy} onClick={onUnmatch}><Unlink className="h-4 w-4" /></button>
       </div>
       {m.lines.map((l) => <LineRow key={l.line_id} l={l} onOpen={onOpen} selected={sel?.has(l.line_id)} onSelect={toggle && !m.closed ? () => toggle(l.line_id) : undefined} />)}
-      {!m.closed && toggle && <p className="text-xs text-slate-500">{t('oi_partial_help')}</p>}
+      {!m.closed && toggle && <p className="text-xs text-slate-500 dark:text-slate-400">{t('oi_partial_help')}</p>}
     </div>
   )
 }
@@ -216,8 +218,8 @@ function LineRow({ l, onOpen, selected, onSelect }: { l: OpenLine; onOpen: (id: 
     <div className={cls('flex items-center gap-2 px-3 py-2 text-sm', selected && 'bg-brand-50 dark:bg-brand-950/40')}>
       {onSelect && <input type="checkbox" className="accent-brand-700" checked={!!selected} onChange={onSelect} aria-label={l.description} />}
       <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpen(l.transaction_id)}>
-        <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(l.date, locale).slice(0, 5)}</span>
-        <span className="min-w-0 flex-1 truncate">{l.description}{l.memo && <span className="text-slate-500"> · {l.memo}</span>}</span>
+        <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(l.date, locale).slice(0, 5)}</span>
+        <span className="min-w-0 flex-1 truncate">{l.description}{l.memo && <span className="text-slate-500 dark:text-slate-400"> · {l.memo}</span>}</span>
       </button>
       <Money value={l.amount} sign className="text-sm" />
     </div>

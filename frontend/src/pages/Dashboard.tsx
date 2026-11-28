@@ -43,7 +43,7 @@ function Todo({ to, icon: Icon, tone = 'amber', children }: { to: string; icon: 
     amber: 'text-amber-600 dark:text-amber-400',
     red: 'text-red-600 dark:text-red-400',
     violet: 'text-violet-600 dark:text-violet-400',
-    slate: 'text-slate-500',
+    slate: 'text-slate-500 dark:text-slate-400',
   }
   return (
     <Link to={to} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
@@ -97,7 +97,7 @@ export function Dashboard() {
       {todos.length ? (
         <div className="card divide-y divide-slate-100 overflow-hidden dark:divide-slate-800">{todos}</div>
       ) : (
-        <div className="card flex items-center gap-3 p-4 text-sm text-slate-500">
+        <div className="card flex items-center gap-3 p-4 text-sm text-slate-500 dark:text-slate-400">
           <CheckCircle2 className="h-4 w-4 text-emerald-600" /> {t('home_all_good')}
         </div>
       )}
@@ -126,7 +126,7 @@ export function Dashboard() {
         <div className="card p-4">
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold">{t('home_upcoming')}</h2>
-            <Link to="/invoices" className="text-xs text-slate-500 underline">{t('see_all')}</Link>
+            <Link to="/invoices" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">{t('see_all')}</Link>
           </div>
           {!inv.upcoming.length ? (
             <p className="py-6 text-center text-sm text-slate-400">{t('inv_none_open')}</p>
@@ -134,10 +134,10 @@ export function Dashboard() {
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {inv.upcoming.map((i) => (
                 <Link key={i.id} to={`/invoices?open=${i.id}`} className="flex items-center gap-3 py-2.5">
-                  {i.merchant ? <MerchantLogo m={i.merchant} /> : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>}
+                  {i.merchant ? <MerchantLogo m={i.merchant} /> : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:text-slate-400 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{i.issuer || t('invoice')}</div>
-                    <div className={cls('text-xs', i.overdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-500')}>{dueText(t, locale, { status: 'open', due_date: i.due_date, planned: i.planned_date ? { date: i.planned_date } : null })}</div>
+                    <div className={cls('text-xs', i.overdue ? 'font-medium text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400')}>{dueText(t, locale, { status: 'open', due_date: i.due_date, planned: i.planned_date ? { date: i.planned_date } : null })}</div>
                   </div>
                   <Money value={i.remaining} className="text-sm font-medium" />
                 </Link>
@@ -152,7 +152,7 @@ export function Dashboard() {
         <div className="card p-4">
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold">{t('home_month_where', { m: monthName })}</h2>
-            <Link to="/insights?p=month" className="text-xs text-slate-500 underline">{t('nav_insights')}</Link>
+            <Link to="/insights?p=month" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">{t('nav_insights')}</Link>
           </div>
           {!mi ? <Spinner /> : !groups.length ? <p className="py-6 text-center text-sm text-slate-400">{t('no_spending')}</p> : (
             <div className="space-y-2.5">
@@ -170,7 +170,7 @@ export function Dashboard() {
         <div className="card p-4">
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold">{t('top_merchants')}</h2>
-            <Link to="/insights/merchants" className="text-xs text-slate-500 underline">{t('see_all')}</Link>
+            <Link to="/insights/merchants" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">{t('see_all')}</Link>
           </div>
           {!mi ? <Spinner /> : !merchants.length ? <p className="py-6 text-center text-sm text-slate-400">{t('no_merchants')}</p> : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -204,9 +204,9 @@ export function Dashboard() {
             <div className="mb-2 text-sm font-semibold">{t('people_balances')}</div>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {d.people.map((p) => (
-                <Link key={p.id} to={`/transactions?account_id=${p.id}`} className="flex items-center justify-between py-2 text-sm">
+                <Link key={p.id} to={`/open-items?account=${p.id}`} className="flex items-center justify-between py-2 text-sm">
                   <span>{p.name}</span>
-                  <span className={num(p.balance) > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+                  <span className={num(p.balance) > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
                     {num(p.balance) > 0 ? t('owes_you') : t('you_owe')} <b className="tnum">{money(Math.abs(num(p.balance)))}</b>
                   </span>
                 </Link>

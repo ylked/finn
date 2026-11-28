@@ -96,7 +96,7 @@ export function MerchantPicker({ open, onClose, onPick, title, exclude, allowNon
           </button>
         )}
         {allowNone && !q && (
-          <button className="flex w-full items-center gap-3 py-2.5 text-left text-sm text-slate-500" onClick={() => onPick({ none: true })}>
+          <button className="flex w-full items-center gap-3 py-2.5 text-left text-sm text-slate-500 dark:text-slate-400" onClick={() => onPick({ none: true })}>
             <MerchantLogo m={null} /> {t('merchant_none')}
           </button>
         )}
@@ -140,7 +140,7 @@ export function TxMerchant({ tx, onChanged }: { tx: Transaction; onChanged?: () 
     <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2 pr-1 dark:bg-slate-800/50">
       <MerchantLogo m={tx.merchant} />
       <div className="min-w-0 flex-1">
-        <div className="text-[11px] text-slate-500">{t('merchant')}{tx.merchant_locked && ` · ${t('merchant_manual')}`}</div>
+        <div className="text-[11px] text-slate-500 dark:text-slate-400">{t('merchant')}{tx.merchant_locked && ` · ${t('merchant_manual')}`}</div>
         {tx.merchant ? (
           <Link to={`/insights/merchants/${tx.merchant.id}`} className="block truncate text-sm font-medium hover:underline">{tx.merchant.name}</Link>
         ) : (
@@ -163,7 +163,7 @@ export function TxMerchant({ tx, onChanged }: { tx: Transaction; onChanged?: () 
             <span>
               <Wand2 className="mr-1 inline h-3.5 w-3.5" />
               {t('merchant_learn')}
-              <span className="block text-xs text-slate-500">{tx.counterparty || tx.description}</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">{tx.counterparty || tx.description}</span>
             </span>
           </label>
         }
@@ -282,7 +282,7 @@ export function MerchantRow({ m, amount, count, share, onClick }: { m: MerchantB
               <div className="h-1.5 rounded-full bg-brand-600 dark:bg-brand-500" style={{ width: `${Math.max(2, share * 100)}%` }} />
             </div>
           )}
-          <span className="shrink-0 text-xs text-slate-500">{t('n_visits', { n: count })}</span>
+          <span className="w-16 shrink-0 text-right text-xs text-slate-500 dark:text-slate-400">{t('n_visits', { n: count })}</span>
         </div>
       </div>
     </button>

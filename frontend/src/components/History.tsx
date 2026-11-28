@@ -41,17 +41,18 @@ export function EventRow({ e, onUndone, showEntry, onOpen }: { e: TxEvent; onUnd
     <div className={cls('flex items-start gap-2 py-2 text-sm', e.undone_by != null && 'opacity-50')}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
       <div className="min-w-0 flex-1">
-        <div className="text-xs text-slate-500">
+        <div className="text-xs text-slate-500 dark:text-slate-400">
           {when(e.at, locale)} · {t(`actor_${e.actor}` as 'actor_user')} · {t(`hist_${e.action}` as 'hist_changed')}
-          {showEntry && <> · <button className="underline" onClick={() => onOpen?.(e.transaction_id)}>#{e.transaction_id} {e.description}</button></>}
         </div>
+        {/* the entry, on its own line: a link that reads as one */}
+        {showEntry && <button className="block max-w-full truncate text-left text-sm font-medium text-brand-700 hover:underline dark:text-brand-300" onClick={() => onOpen?.(e.transaction_id)}>#{e.transaction_id} {e.description}</button>}
         <div className="break-words">{e.summary}</div>
-        {e.undone_by && <div className="text-xs text-slate-500">{t('hist_was_undone')}</div>}
+        {e.undone_by && <div className="text-xs text-slate-500 dark:text-slate-400">{t('hist_was_undone')}</div>}
       </div>
       {e.can_undo && (
-        <button className="btn-ghost shrink-0 px-2 py-1 text-xs" disabled={undo.isPending}
+        <button className="btn-ghost shrink-0 px-2 py-1 text-xs" title={t('hist_undo')} aria-label={t('hist_undo')} disabled={undo.isPending}
           onClick={() => confirm(t('hist_undo_confirm')) && undo.mutate()}>
-          <Undo2 className="h-3.5 w-3.5" /> {t('hist_undo')}
+          <Undo2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('hist_undo')}</span>
         </button>
       )}
     </div>
@@ -68,7 +69,7 @@ export function TxHistory({ txId }: { txId: number }) {
       <button className="btn-ghost text-sm" onClick={() => setOpen((v) => !v)}><HistoryIcon className="h-4 w-4" /> {t('hist_title')}</button>
       {open && (q.data ? (
         q.data.length ? <div className="divide-y divide-slate-100 dark:divide-slate-800">{q.data.map((e) => <EventRow key={e.id} e={e} onUndone={() => q.refetch()} />)}</div>
-          : <p className="text-sm text-slate-500">{t('hist_none')}</p>
+          : <p className="text-sm text-slate-500 dark:text-slate-400">{t('hist_none')}</p>
       ) : <Spinner />)}
     </div>
   )

@@ -349,6 +349,7 @@ const fr = {
   retry: 'Réessayer',
   create_tx_from_receipt: 'Créer l’écriture maintenant',
   open_tx: 'Voir l’écriture',
+  open_account: 'Ouvrir le compte',
   no_vision: "Aucun modèle de vision configuré : saisissez les données du justificatif.",
   // accounts
   chart: 'Plan comptable',
@@ -1091,6 +1092,7 @@ const en: Dict = {
   retry: 'Retry',
   create_tx_from_receipt: 'Create entry now',
   open_tx: 'Open entry',
+  open_account: 'Open account',
   no_vision: 'No vision model configured: enter the receipt data.',
   chart: 'Chart of accounts',
   new_account: 'New account',

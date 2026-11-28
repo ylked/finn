@@ -77,7 +77,7 @@ export function Invoices() {
 
       <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
         {(['in', 'out'] as const).map((d) => (
-          <button key={d} className={d === dir ? 'flex-1 rounded-lg bg-white py-1.5 text-sm font-medium shadow-sm dark:bg-slate-900' : 'flex-1 rounded-lg py-1.5 text-sm text-slate-500'}
+          <button key={d} className={d === dir ? 'flex-1 rounded-lg bg-white py-1.5 text-sm font-medium text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white' : 'flex-1 rounded-lg py-1.5 text-sm text-slate-500 dark:text-slate-400'}
             onClick={() => { const n = new URLSearchParams(sp); n.set('dir', d); n.delete('tab'); setSp(n, { replace: true }) }}>
             {t(d === 'in' ? 'inv_dir_in' : 'inv_dir_out')}
           </button>
@@ -86,23 +86,23 @@ export function Invoices() {
 
       <div className="grid grid-cols-3 gap-3">
         <div className="card p-3 md:p-4">
-          <div className="text-xs text-slate-500">{t(dir === 'out' ? 'inv_to_receive' : 'inv_to_pay')}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t(dir === 'out' ? 'inv_to_receive' : 'inv_to_pay')}</div>
           <Money value={openTotal} className="text-lg font-semibold md:text-xl" />
-          <div className="text-xs text-slate-500">{t('n_invoices', { n: open.length })}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('n_invoices', { n: open.length })}</div>
         </div>
         <div className="card p-3 md:p-4">
-          <div className="text-xs text-slate-500">{t('inv_next_30')}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_next_30')}</div>
           <Money value={in30} className="text-lg font-semibold md:text-xl" />
         </div>
         <div className="card p-3 md:p-4">
-          <div className="text-xs text-slate-500">{t('inv_overdue')}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_overdue')}</div>
           <Money value={overdueTotal} className={overdueTotal > 0 ? 'text-lg font-semibold text-red-600 dark:text-red-400 md:text-xl' : 'text-lg font-semibold md:text-xl'} />
-          <div className="text-xs text-slate-500">{t('n_invoices', { n: overdue.length })}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('n_invoices', { n: overdue.length })}</div>
         </div>
       </div>
 
       {dir === 'in' && <div className="card space-y-3 p-4">
-        <p className="text-sm text-slate-500">{t('inv_help')}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_help')}</p>
         {me.data && !me.data.features.vision && <p className="text-sm text-amber-700">{t('no_vision')}</p>}
         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} />
         <input ref={fileRef} type="file" accept="image/*,application/pdf,.heic" multiple hidden onChange={onFiles} />

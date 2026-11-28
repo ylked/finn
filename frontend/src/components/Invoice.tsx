@@ -9,6 +9,7 @@ import { useI18n } from '../lib/i18n'
 import type { Account, DocKind, Invoice, OpenItems, QrBill, Transaction } from '../lib/types'
 import { AccountPicker } from './AccountPicker'
 import { EmailSheet, useContactOf } from './Contact'
+import { AccountLink } from './Links'
 import { DocList, isImage } from './Docs'
 import { MerchantLogo } from './Merchant'
 import { TxRow, TxSheet, txAmount } from './Tx'
@@ -56,11 +57,11 @@ export function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void
   return (
     <button className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 md:px-4" onClick={onClick}>
       {inv.merchant ? <MerchantLogo m={inv.merchant} /> : (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:text-slate-400 dark:bg-slate-800"><FileText className="h-4 w-4" /></span>
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{invoiceName(inv) || inv.documents[0]?.filename || t('invoice')}{inv.number && <span className="font-normal text-slate-500"> · {inv.number}</span>}</div>
-        <div className="flex items-center gap-1.5 truncate text-xs text-slate-500">
+        <div className="truncate text-sm font-medium">{invoiceName(inv) || inv.documents[0]?.filename || t('invoice')}{inv.number && <span className="font-normal text-slate-500 dark:text-slate-400"> · {inv.number}</span>}</div>
+        <div className="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
           <InvoiceStatus inv={inv} />
           <span className={inv.overdue ? 'truncate font-medium text-red-600 dark:text-red-400' : 'truncate'}>{inv.reading ? '' : dueText(t, locale, inv)}</span>
         </div>
@@ -68,7 +69,7 @@ export function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void
       <div className="text-right">
         {inv.amount ? <Money value={inv.status === 'open' ? inv.remaining : inv.amount} className="text-sm font-medium" /> : <span className="text-sm text-slate-400">—</span>}
         {inv.status === 'open' && inv.remaining && inv.amount && num(inv.remaining) !== num(inv.amount) && (
-          <div className="text-xs text-slate-500">{t('inv_of_v', { v: money(inv.amount) })}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_of_v', { v: money(inv.amount) })}</div>
         )}
       </div>
     </button>
@@ -116,7 +117,7 @@ function InvoiceFields({ f, set, split = false }: { f: Form; set: (p: Partial<Fo
       ) : (
         <Field label={t('inv_account')} className="col-span-2">
           <AccountPicker value={f.account_id} onChange={(id) => set({ account_id: id })} types={['expense', 'liability']} exclude={payable} />
-          <p className="mt-1 text-xs text-slate-500">{settles ? t('inv_settles_help') : t('inv_account_help')}</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{settles ? t('inv_settles_help') : t('inv_account_help')}</p>
         </Field>
       )}
       <Field label={t('inv_description')} className="col-span-2"><input className="input" value={f.description} onChange={(e) => set({ description: e.target.value })} /></Field>
@@ -142,7 +143,7 @@ export function NewInvoiceSheet({ open, onClose, onCreated }: { open: boolean; o
     <Sheet open={open} onClose={onClose} title={t('inv_new')}>
       <div className="space-y-4">
         <InvoiceFields f={f} set={(p) => setF((x) => ({ ...x, ...p }))} />
-        <p className="text-xs text-slate-500">{t('inv_booking_help')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('inv_booking_help')}</p>
         <button className="btn-primary w-full" disabled={!f.issuer && !f.amount} onClick={() => create.mutate()}>{t('save')}</button>
       </div>
     </Sheet>
@@ -172,8 +173,8 @@ function SentItems({ items }: { items: NonNullable<Invoice['items']> }) {
     <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
       {items.map((i) => (
         <div key={i.line_id} className="flex items-center gap-2 px-3 py-2 text-sm">
-          <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(i.date, locale).slice(0, 5)}</span>
-          <span className="min-w-0 flex-1 truncate">{i.description}{i.memo && <span className="text-slate-500"> · {i.memo}</span>}</span>
+          <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(i.date, locale).slice(0, 5)}</span>
+          <span className="min-w-0 flex-1 truncate">{i.description}{i.memo && <span className="text-slate-500 dark:text-slate-400"> · {i.memo}</span>}</span>
           <Money value={i.amount} />
         </div>
       ))}
@@ -236,23 +237,23 @@ export function NewSentInvoiceSheet({ open, onClose, onCreated, initial }: {
         {party != null && (
           <div className="space-y-2">
             <div className="label mb-0">{t('inv_items')}</div>
-            {items.isLoading ? <Spinner /> : !owed.length ? <p className="text-sm text-slate-500">{t('inv_items_none')}</p> : (
+            {items.isLoading ? <Spinner /> : !owed.length ? <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_items_none')}</p> : (
               <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:divide-slate-800 dark:ring-slate-800">
                 {owed.map((l) => (
                   <label key={l.line_id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
                     <input type="checkbox" className="accent-brand-700" checked={picked.has(l.line_id)} onChange={() => toggle(l.line_id)} />
-                    <span className="w-12 shrink-0 text-xs text-slate-500">{fmtDate(l.date, locale).slice(0, 5)}</span>
-                    <span className="min-w-0 flex-1 truncate">{l.description}{l.memo && <span className="text-slate-500"> · {l.memo}</span>}</span>
+                    <span className="w-12 shrink-0 text-xs text-slate-500 dark:text-slate-400">{fmtDate(l.date, locale).slice(0, 5)}</span>
+                    <span className="min-w-0 flex-1 truncate">{l.description}{l.memo && <span className="text-slate-500 dark:text-slate-400"> · {l.memo}</span>}</span>
                     <Money value={l.amount} />
                   </label>
                 ))}
               </div>
             )}
-            <p className="text-xs text-slate-500">{t('inv_items_help')}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('inv_items_help')}</p>
           </div>
         )}
         <SentFields f={f} set={(p) => setF((x) => ({ ...x, ...p }))} />
-        <p className="text-xs text-slate-500">{t('inv_sent_help')} <Link to="/settings" className="underline">{t('inv_settings_link')}</Link></p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('inv_sent_help')} <Link to="/settings" className="underline">{t('inv_settings_link')}</Link></p>
         <button className="btn-primary w-full" disabled={party == null || !picked.size || create.isPending} onClick={() => create.mutate()}>
           {t('inv_create_sent')}{picked.size > 0 && <> · {money(total)}</>}
         </button>
@@ -283,7 +284,7 @@ export function QrBillView({ inv }: { inv: Invoice }) {
           </div>
           <div className="min-w-0 flex-1 space-y-2 text-xs leading-snug">
             <div><div className={h}>{t('qr_account')}</div><span className="font-mono">{b.iban}</span><br />{b.creditor.name}<br />{b.creditor.street} {b.creditor.building}<br />{b.creditor.postcode} {b.creditor.town}</div>
-            <div><div className={h}>{t('inv_reference')} <span className="font-normal text-slate-500">({b.reference_type === 'QRR' ? t('qr_ref_qrr') : t('qr_ref_scor')})</span></div><span className="font-mono">{b.reference}</span></div>
+            <div><div className={h}>{t('inv_reference')} <span className="font-normal text-slate-500 dark:text-slate-400">({b.reference_type === 'QRR' ? t('qr_ref_qrr') : t('qr_ref_scor')})</span></div><span className="font-mono">{b.reference}</span></div>
             {b.message && <div><div className={h}>{t('qr_additional')}</div>{b.message}</div>}
             {b.debtor && <div><div className={h}>{t('qr_payable_by')}</div>{b.debtor}</div>}
           </div>
@@ -352,25 +353,26 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
           <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <InvoiceStatus inv={inv} />
-              {!inv.reading && <span className={inv.overdue ? 'text-sm font-medium text-red-600 dark:text-red-400' : 'text-sm text-slate-500'}>{dueText(t, locale, inv)}</span>}
+              {!inv.reading && <span className={inv.overdue ? 'text-sm font-medium text-red-600 dark:text-red-400' : 'text-sm text-slate-500 dark:text-slate-400'}>{dueText(t, locale, inv)}</span>}
+              {!sent && inv.merchant && <Link to={`/insights/merchants/${inv.merchant.id}`} className="ml-auto text-sm text-slate-500 dark:text-slate-400 hover:underline">{inv.merchant.name} ›</Link>}
             </div>
             {inv.error && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{inv.error}</div>}
             {inv.reading && <p className="text-sm text-violet-600">{t('inv_reading')}</p>}
 
             {inv.status !== 'draft' && inv.amount && (
               <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                <div><div className="text-xs text-slate-500">{t('amount')}</div><Money value={inv.amount} className="text-lg font-semibold" /></div>
-                <div><div className="text-xs text-slate-500">{t(sent ? 'inv_remaining_sent' : 'inv_remaining')}</div><Money value={inv.remaining} className={num(inv.remaining) > 0 ? 'text-lg font-semibold' : 'text-lg font-semibold text-emerald-700 dark:text-emerald-400'} /></div>
+                <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('amount')}</div><Money value={inv.amount} className="text-lg font-semibold" /></div>
+                <div><div className="text-xs text-slate-500 dark:text-slate-400">{t(sent ? 'inv_remaining_sent' : 'inv_remaining')}</div><Money value={inv.remaining} className={num(inv.remaining) > 0 ? 'text-lg font-semibold' : 'text-lg font-semibold text-emerald-700 dark:text-emerald-400'} /></div>
               </div>
             )}
 
             {sent ? (
               <>
                 <div className="grid grid-cols-2 gap-3 text-sm">
-                  <div><div className="text-xs text-slate-500">{t('inv_number')}</div><span className="font-mono">{inv.number}</span></div>
-                  <div><div className="text-xs text-slate-500">{t('inv_reference')}</div><span className="break-all font-mono text-xs">{inv.reference}</span></div>
+                  <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_number')}</div><span className="font-mono">{inv.number}</span></div>
+                  <div><div className="text-xs text-slate-500 dark:text-slate-400">{t('inv_reference')}</div><span className="break-all font-mono text-xs">{inv.reference}</span></div>
                 </div>
-                <div className="text-sm">{t('inv_client')} : <Link className="font-medium underline" to={`/open-items?account=${inv.party?.id}`}>{inv.party?.name}</Link></div>
+                <div className="text-sm">{t('inv_client')} : <Link className="font-medium hover:underline" to={`/open-items?account=${inv.party?.id}`}>{inv.party?.name}</Link></div>
                 {inv.status !== 'draft' && inv.party && <SendInvoice inv={inv} onSent={done} />}
                 {inv.items && <SentItems items={inv.items} />}
                 <SentFields f={sf} set={(p) => setSf((x) => ({ ...x, ...p }))} />
@@ -382,7 +384,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
               </button>
               {inv.transaction_id && <button className="btn-secondary" onClick={() => setOpenTx(inv.transaction_id)}>{t('inv_booking')}</button>}
             </div>
-            {inv.status === 'draft' && <p className="text-xs text-slate-500">{t('inv_booking_help')}</p>}
+            {inv.status === 'draft' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('inv_booking_help')}</p>}
 
             {/* booked: its own entry, or the bill of a debt already in the books (a card's) */}
             {inv.status !== 'draft' && (
@@ -397,13 +399,13 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                       </div>
                     ))}
                   </div>
-                ) : <p className="text-sm text-slate-500">{t('inv_no_payment')}</p>}
+                ) : <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_no_payment')}</p>}
                 {inv.planned && (
                   <div className={inv.planned.late ? 'space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'space-y-2 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50'}>
                     <div className="flex items-start gap-2">
                       <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
                       <div>
-                        <div className="font-medium">{t('inv_planned_title', { d: fmtDate(inv.planned.date, locale) })}{inv.planned.account && <span className="font-normal"> · {inv.planned.account.code} {inv.planned.account.name}</span>}</div>
+                        <div className="font-medium">{t('inv_planned_title', { d: fmtDate(inv.planned.date, locale) })}{inv.planned.account && <span className="font-normal"> · <AccountLink account={inv.planned.account}>{inv.planned.account.code} {inv.planned.account.name}</AccountLink></span>}</div>
                         <div className="text-xs opacity-80">{t(inv.planned.late ? 'inv_plan_late_help' : 'inv_plan_help_short')}</div>
                       </div>
                     </div>
@@ -446,7 +448,7 @@ function SendInvoice({ inv, onSent }: { inv: Invoice; onSent: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button className="btn-secondary" disabled={!c.data} onClick={() => setOpen(true)}><Mail className="h-4 w-4" /> {t('ct_email_invoice')}</button>
-      <span className="text-xs text-slate-500">{inv.sent_at ? t('ct_sent_on', { d: fmtDate(inv.sent_at.slice(0, 10), locale) }) : t('ct_not_sent')}</span>
+      <span className="text-xs text-slate-500 dark:text-slate-400">{inv.sent_at ? t('ct_sent_on', { d: fmtDate(inv.sent_at.slice(0, 10), locale) }) : t('ct_not_sent')}</span>
       {c.data && open && <EmailSheet contactId={c.data.id} invoiceId={inv.id} open onClose={() => setOpen(false)} onSent={onSent} />}
     </div>
   )
@@ -472,7 +474,7 @@ function LinkPaymentSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () 
   return (
     <Sheet open onClose={onClose} title={t('inv_link_payment')} tall>
       <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 space-y-2 bg-white px-4 pb-3 pt-4 dark:bg-slate-900">
-        <p className="text-sm text-slate-500">{t('inv_link_help', { v: money(inv.remaining) })}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_link_help', { v: money(inv.remaining) })}</p>
         <SearchInput placeholder={t('search')} value={q} onChange={setQ} />
       </div>
       {(cands.isLoading || search.isFetching) && <Spinner />}
@@ -506,7 +508,7 @@ function PaySheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
   return (
     <Sheet open onClose={onClose} title={t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-500">{t(inv.direction === 'out' ? 'inv_received_help' : 'inv_pay_help', { v: money(inv.remaining) })}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t(inv.direction === 'out' ? 'inv_received_help' : 'inv_pay_help', { v: money(inv.remaining) })}</p>
         <Field label={t(inv.direction === 'out' ? 'received_on' : 'paid_from')}><AccountPicker value={account} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} exclude={payingAccounts(inv)} /></Field>
         <Field label={t('date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <button className="btn-primary w-full" disabled={!account || pay.isPending} onClick={() => pay.mutate()}>{t(inv.direction === 'out' ? 'inv_mark_received' : 'inv_mark_paid')}</button>
@@ -541,7 +543,7 @@ function PlanSheet({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void
   return (
     <Sheet open onClose={onClose} title={t('inv_plan')}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-500">{t('inv_plan_help', { v: money(inv.remaining) })}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_plan_help', { v: money(inv.remaining) })}</p>
         <Field label={t('paid_from')}><AccountPicker value={chosen} onChange={setAccount} kinds={['bank', 'credit_card', 'cash']} exclude={payingAccounts(inv)} /></Field>
         <Field label={t('inv_plan_date')}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <button className="btn-primary w-full" disabled={!chosen || !date || plan.isPending} onClick={() => plan.mutate()}>{t('inv_plan')}</button>

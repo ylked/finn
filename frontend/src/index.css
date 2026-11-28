@@ -3,6 +3,9 @@
 @tailwind utilities;
 
 @layer base {
+  /* native controls (select lists, date pickers, autofill, scrollbars) follow the theme: without this
+     they stay light in dark mode while the text is light, i.e. white on white */
+  :root { color-scheme: light dark; }
   html { -webkit-tap-highlight-color: transparent; }
   body { overscroll-behavior-y: none; }
   input, select, textarea { font-size: 16px; } /* avoid iOS zoom on focus */
