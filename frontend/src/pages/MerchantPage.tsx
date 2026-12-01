@@ -9,7 +9,8 @@ import { api, qs } from '../lib/api'
 import { fmtDate, fold, money, num } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import type { Merchant, MerchantBrief, Transaction } from '../lib/types'
-import { Kpi, MonthlyBars, PeriodBar, WeekdayBars, usePeriod } from './Insights'
+import { Kpi, MonthlyBars, WeekdayBars } from '../components/Charts'
+import { PeriodBar, usePeriod } from './Insights'
 
 interface MerchantStats {
   merchant: MerchantBrief & { domain: string | null }

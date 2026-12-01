@@ -436,3 +436,49 @@ class TransactionEvent(Base):
     before: Mapped[dict | None] = mapped_column(JSON)
     after: Mapped[dict | None] = mapped_column(JSON)
     undone_by: Mapped[int | None] = mapped_column(Integer)
+
+
+BUDGET_FREQUENCIES = ("once", "week", "month", "quarter", "year")
+
+
+class Budget(TimestampMixin, Base):
+    """A spending (and income) plan over a period, usually a year. Plans only: it books nothing."""
+
+    __tablename__ = "budgets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    start_date: Mapped[dt.date] = mapped_column(Date)
+    end_date: Mapped[dt.date] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    lines: Mapped[list[BudgetLine]] = relationship(back_populates="budget", cascade="all, delete-orphan",
+                                                   order_by="BudgetLine.start_date, BudgetLine.id")
+
+    __table_args__ = (CheckConstraint("end_date >= start_date", name="ck_budget_period"),)
+
+
+class BudgetLine(TimestampMixin, Base):
+    """What is planned on one account (an expense or income account, a group covering its children):
+    ``amount`` per ``frequency`` from ``start_date`` to ``end_date`` (``once``: the amount over the whole
+    range). An account can have several lines: a monthly amount, plus a one-off bill in March..."""
+
+    __tablename__ = "budget_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    budget_id: Mapped[int] = mapped_column(ForeignKey("budgets.id", ondelete="CASCADE"), index=True)
+    # an account used in a budget cannot be deleted (deactivate it, or change the budget first)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), index=True)
+    label: Mapped[str | None] = mapped_column(String(120))
+    amount: Mapped[Decimal] = mapped_column(Money)  # natural sign of the account: spent, or received
+    frequency: Mapped[str] = mapped_column(String(8))
+    start_date: Mapped[dt.date] = mapped_column(Date)
+    end_date: Mapped[dt.date] = mapped_column(Date)
+
+    budget: Mapped[Budget] = relationship(back_populates="lines")
+    account: Mapped[Account] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("end_date >= start_date", name="ck_budget_line_period"),
+        CheckConstraint("amount > 0", name="ck_budget_line_amount"),
+        CheckConstraint("frequency in ('once','week','month','quarter','year')", name="ck_budget_line_frequency"),
+    )

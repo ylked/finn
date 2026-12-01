@@ -9,12 +9,14 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, history
 from .accounting import AccountingError
+from .budgets.service import BudgetError
 from .books.errors import Conflict, NotFound
 from .config import get_settings
 from .db import engine
 from .mcp_server import MCPHost
 from .routers import (
     accounts,
+    budgets,
     contacts,
     imports,
     inbox,
@@ -90,7 +92,7 @@ api.add_middleware(
 
 for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
           reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router,
-          openitems.router, contacts.router, share.router):
+          openitems.router, contacts.router, share.router, budgets.router):
     api.include_router(r)
 
 
@@ -115,8 +117,9 @@ def _not_found(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
+@api.exception_handler(BudgetError)
 @api.exception_handler(AccountingError)
-def _accounting(request: Request, exc: AccountingError):
+def _accounting(request: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=422)
 
 

@@ -12,7 +12,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..books.statement import redate
 from ..books import contacts
-from ..models import ACCOUNT_KINDS, ACCOUNT_TYPES, Account, ClassificationRule, JournalLine
+from ..models import ACCOUNT_KINDS, ACCOUNT_TYPES, Account, BudgetLine, ClassificationRule, JournalLine
 from ..schemas import AccountIn, AccountOut, AccountPatch, LedgerSettingsIn, OpeningIn, PersonIn
 
 router = APIRouter(prefix="/api", tags=["accounts"])
@@ -151,6 +151,8 @@ def delete_account(account_id: int, c: Ctx = Depends(writer), db: Session = Depe
     children = db.scalar(select(func.count(Account.id)).where(Account.parent_id == acc.id))
     if used or children:
         raise HTTPException(409, "Account has postings or sub-accounts; deactivate it instead")
+    if db.scalar(select(func.count(BudgetLine.id)).where(BudgetLine.account_id == acc.id)):
+        raise HTTPException(409, "Account is planned in a budget; remove its budget lines or deactivate it")
     db.execute(ClassificationRule.__table__.delete().where(ClassificationRule.target_account_id == acc.id))
     db.delete(acc)
     db.commit()

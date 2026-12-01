@@ -15,6 +15,7 @@ import { ReconcileAccount, ReconcileHub } from './pages/Reconcile'
 import { Receipts } from './pages/Receipts'
 import { Accounts } from './pages/Accounts'
 import { Reports } from './pages/Reports'
+import { BudgetPage } from './pages/Budget'
 import { Insights } from './pages/Insights'
 import { Invoices } from './pages/Invoices'
 import { OpenItemsPage } from './pages/OpenItems'
@@ -63,6 +64,7 @@ export function App() {
           <Route path="accounts" element={<Accounts />} />
           <Route path="reports" element={<Reports />} />
           <Route path="insights" element={<Insights />} />
+          <Route path="budget" element={<BudgetPage />} />
           <Route path="insights/merchants" element={<Merchants />} />
           <Route path="insights/merchants/:id" element={<MerchantPage />} />
           <Route path="settings" element={<SettingsPage />} />
