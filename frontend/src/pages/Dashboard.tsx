@@ -10,7 +10,8 @@ import { cls, money, num, today } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import type { InvoiceSummary, MerchantBrief } from '../lib/types'
 import { useChecks } from './Checks'
-import { BalanceCard, Kpi } from './Insights'
+import { Kpi } from '../components/Charts'
+import { BalanceCard } from './Insights'
 
 interface Dash {
   accounts: { id: number; code: string; name: string; kind: string; type: string; balance: string }[]

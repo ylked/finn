@@ -17,6 +17,8 @@ app/books/                                        ← the ONLY code that changes
     invoices.py    bills to pay and invoices sent: booking · payments · numbering · QR-bill data
     openitems.py   who owes what: match lines that settle each other · open items · suggestions
     qrbill.py      Swiss QR-bill: references (QRR / SCOR), payload, QR code (pure, no database)
+
+app/budgets/     plans per account and how the books compare (reads the books, never changes them)
               │
               ▼
 accounting.py   line validation and storage (private to books/), balances, opening balances
@@ -149,6 +151,26 @@ CSP allowing nothing but inline styles.
 text (an invoice with its payment details, or the balance between us, plus the link when shared), the
 user edits and sends it; an invoice goes with its PDF and gets `sent_at`. Replies go to the invoicing
 setting's e-mail (`Reply-To`).
+
+## Budgets
+
+`app/budgets/` plans spending and income and compares with the books; it never changes the books.
+
+- `plan.py` (pure): a **line** plans an amount per frequency (`once`, `week`, `month`, `quarter`, `year`)
+  on one expense or income account, over its own date range inside the budget's period. Each calendar
+  period gets the amount pro rata of its days in the range, spread evenly over its days; `once` spreads
+  the amount over the line's range. An account has as many lines as needed (a monthly amount, plus a
+  yearly bill in March…). Suggestions from the last 12 complete months: the median month as a monthly
+  line, and each clearly higher month's excess as a one-off line in the same month.
+- `service.py`: the only code that changes budgets. Lines stay in the period; an account and one of its
+  sub-accounts are never both planned in a budget (a group's actuals include its children: totals
+  would count them twice); an account used in a budget cannot be deleted.
+- `analysis.py`: actuals are the books' figures (as in the income statement) up to today. Per account
+  and in total: planned for the period and to date, variance, last year's same days, month by month, and
+  the forecast of the end: actual + mean × months left, with an 80 % range and the probability of an
+  unfavourable end (overspending, or income short) from the monthly standard deviation of the last 12
+  months (normal approximation), beside the run rate. Spending on accounts not planned is listed and
+  counts in the total.
 
 ## Reconciliation
 

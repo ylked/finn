@@ -323,3 +323,56 @@ export interface OpenItemsOverview {
   i_owe: string
   accounts: { account_id: number; code: string; name: string; kind: string; type: string; balance: string; owed_to_me: string; open_lines: number }[]
 }
+
+// ------------------------------------------------------------------ budgets
+export type Frequency = 'once' | 'week' | 'month' | 'quarter' | 'year'
+export type BudgetStatus = 'ok' | 'watch' | 'risk' | 'over' | 'reached'
+
+export interface BudgetBrief { id: number; name: string; start: string; end: string; notes: string | null; lines: number }
+
+export interface BudgetLine { id: number; account_id: number; label: string | null; amount: string; frequency: Frequency; start: string; end: string; total: string }
+
+export interface BudgetAccount { id: number; code: string; name: string; type: 'expense' | 'income'; kind: string; is_group: boolean }
+
+export interface BudgetStats { mean: string; median: string; sd: string; active_months: number; months: number }
+
+/** End of the period: expected with its 80 % range, the run rate, and the chance of an unfavourable end
+ * (spending over the plan, income under it). */
+export interface BudgetForecast { expected: string; low: string; high: string; run_rate: string | null; p_unfavourable: number }
+
+export interface BudgetRow {
+  account: BudgetAccount
+  lines: BudgetLine[]
+  planned: string
+  planned_to_date: string
+  actual: string
+  variance: string
+  consumed: number | null
+  last_year: string
+  months: { month: string; planned: string; actual: string | null }[]
+  stats: BudgetStats
+  forecast: BudgetForecast
+  status: BudgetStatus
+}
+
+export interface BudgetSide {
+  rows: BudgetRow[]
+  unbudgeted: { account: BudgetAccount; actual: string }[]
+  total: { planned: string; planned_to_date: string; actual: string; budgeted_actual: string; unbudgeted: string; last_year: string; stats: BudgetStats; forecast: BudgetForecast; status: BudgetStatus }
+  cumulative: { month: string; planned: string; actual: string | null; expected: string | null; low: string | null; high: string | null }[]
+}
+
+export interface BudgetView {
+  budget: BudgetBrief
+  today: string
+  as_of: string
+  elapsed_days: number
+  days: number
+  months: string[]
+  history_from: string
+  history_to: string
+  expense: BudgetSide
+  income: BudgetSide
+}
+
+export interface BudgetSuggestion { account: BudgetAccount; frequency: Frequency; amount: string; start: string; end: string; seen: string | null }

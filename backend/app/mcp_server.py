@@ -418,6 +418,25 @@ def build_server() -> MCPServer:
             return _jsonable(reports.receivables(db, c.ledger))
 
     @mcp.tool(annotations=READ)
+    def budget(budget_id: int | None = None) -> dict:
+        """A budget compared with the books (the latest when no id is given; all budgets are listed under `budgets`).
+        Per planned account (and in total, for expense and income): its lines (amount per frequency over a
+        date range), planned for the whole period and to date, actual to date, variance, last year's same
+        days, monthly planned vs actual, statistics of the last 12 months (mean, median, sd) and the forecast
+        of the end of the period (expected with an 80 % range, run rate, probability of overspending, or for
+        income of falling short). Spending on accounts the budget does not plan is listed as unbudgeted."""
+        from .budgets import analysis, service
+
+        with _Call() as (db, c):
+            all_ = service.of_ledger(db, c.ledger)
+            if not all_:
+                return {"budgets": [], "note": "No budget yet: the user creates them on the Budget page."}
+            b = service.get(db, c.ledger, budget_id) if budget_id else all_[0]
+            r = analysis.analyse(db, c.ledger, b)
+            r["budgets"] = [analysis.budget_out(x) for x in all_]
+            return _jsonable(r)
+
+    @mcp.tool(annotations=READ)
     def list_rules() -> list[dict]:
         """Classification rules: text pattern -> account, applied to imported entries before the AI."""
         with _Call() as (db, c):
