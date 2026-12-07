@@ -167,8 +167,10 @@ def get_receipt(rid: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
 @router.get("/{rid}/file")
 def get_file(rid: int, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     r = _get(db, c, rid)
+    # previewed in the app (a PDF in an <object>): our own pages may embed it, no other site may
     return FileResponse(r.storage_path, media_type=r.mime_type, filename=r.filename,
-                        content_disposition_type="inline")
+                        content_disposition_type="inline",
+                        headers={"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"})
 
 
 @router.get("/{rid}/candidates")

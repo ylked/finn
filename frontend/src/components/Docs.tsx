@@ -21,6 +21,20 @@ export function DocThumb({ d, size = 'h-10 w-10' }: { d: Doc; size?: string }) {
   return <div className={`flex ${size} shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800`}><Icon className="h-5 w-5 text-slate-400" /></div>
 }
 
+/** A document shown in place: an image, or a PDF embedded (on wider screens; phones open it), with a link to open it. */
+export function DocPreview({ d }: { d: Pick<Doc, 'id' | 'filename' | 'mime_type'> }) {
+  const url = `/api/receipts/${d.id}/file`
+  if (isImage(d.mime_type)) {
+    return <a href={url} target="_blank" rel="noreferrer"><img src={url} className="max-h-[45vh] w-full rounded-xl bg-slate-50 object-contain dark:bg-slate-800" alt="" /></a>
+  }
+  return (
+    <div className="space-y-2">
+      {d.mime_type === 'application/pdf' && <object data={`${url}#toolbar=0&view=FitH`} type="application/pdf" className="hidden h-[45vh] w-full rounded-xl md:block" aria-label={d.filename} />}
+      <a className="btn-secondary w-full" href={url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> {d.filename}</a>
+    </div>
+  )
+}
+
 /** Documents attached to an entry or an invoice: open, change type, delete, add (choosing the type). */
 export function DocList({ docs, upload, kinds = DOC_KINDS, onChanged, addLabel }: {
   docs: Doc[]

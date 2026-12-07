@@ -124,6 +124,9 @@ def test_receipt_kinds_counts_and_hidden_stats(client, accounts):
                 data={"transaction_id": str(tx["id"]), "kind": "payment"})
     docs = client.get(f"/api/transactions/{tx['id']}").json()["receipts"]
     assert sorted(d["kind"] for d in docs) == ["invoice", "payment"]
+    # previewed in the app: our own pages may embed a document (a PDF in an <object>), no other site
+    f = client.get(f"/api/receipts/{docs[0]['id']}/file")
+    assert f.headers["x-frame-options"] == "SAMEORIGIN" and "inline" in f.headers["content-disposition"]
     assert client.delete(f"/api/receipts/{docs[0]['id']}").status_code == 200
     assert len(client.get(f"/api/transactions/{tx['id']}").json()["receipts"]) == 1
     client.post("/api/receipts", files={"files": ("x.png", png, "image/png")})

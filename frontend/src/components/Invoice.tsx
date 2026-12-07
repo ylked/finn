@@ -10,7 +10,7 @@ import type { Account, DocKind, Invoice, OpenItems, QrBill, Transaction } from '
 import { AccountPicker } from './AccountPicker'
 import { EmailSheet, useContactOf } from './Contact'
 import { AccountLink } from './Links'
-import { DocList, isImage } from './Docs'
+import { DocList, DocPreview } from './Docs'
 import { MerchantLogo } from './Merchant'
 import { TxRow, TxSheet, txAmount } from './Tx'
 import { Badge, Empty, Field, Money, SearchInput, Sheet, Spinner, useToast } from './ui'
@@ -331,14 +331,7 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_3fr]">
           <div className="min-w-0 space-y-3">
             {sent && <QrBillView inv={inv} />}
-            {main && (isImage(main.mime_type) ? (
-              <a href={`/api/receipts/${main.id}/file`} target="_blank" rel="noreferrer"><img src={`/api/receipts/${main.id}/file`} className="max-h-[45vh] w-full rounded-xl bg-slate-50 object-contain dark:bg-slate-800" alt="" /></a>
-            ) : main.mime_type === 'application/pdf' ? (
-              <div className="space-y-2">
-                <object data={`/api/receipts/${main.id}/file#toolbar=0&view=FitH`} type="application/pdf" className="hidden h-[45vh] w-full rounded-xl md:block" aria-label={main.filename} />
-                <a className="btn-secondary w-full" href={`/api/receipts/${main.id}/file`} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> {main.filename}</a>
-              </div>
-            ) : null)}
+            {main && <DocPreview d={main} />}
             <div>
               <div className="label">{t('documents')}</div>
               <DocList
