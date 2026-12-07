@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Camera, ExternalLink, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Camera, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
 import { TxRow } from '../components/Tx'
-import { DOC_KINDS, DocThumb } from '../components/Docs'
+import { DOC_KINDS, DocPreview, DocThumb } from '../components/Docs'
 import { Badge, Chips, Empty, Field, Money, PageTitle, Sheet, Spinner, useToast } from '../components/ui'
 import { api, qs } from '../lib/api'
 import { fmtDate } from '../lib/format'
@@ -158,11 +158,7 @@ function ReceiptSheet({ id, onClose }: { id: number; onClose: () => void }) {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            {r.mime_type === 'application/pdf' || r.mime_type.includes('heic') || r.mime_type.includes('heif') ? (
-              <a className="btn-secondary w-full" href={`/api/receipts/${r.id}/file`} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> {r.filename}</a>
-            ) : (
-              <a href={`/api/receipts/${r.id}/file`} target="_blank" rel="noreferrer"><img src={`/api/receipts/${r.id}/file`} className="max-h-[50vh] w-full rounded-xl object-contain" alt="" /></a>
-            )}
+            <DocPreview d={r} />
           </div>
           <div className="space-y-3">
             <div className="flex items-center gap-2">
