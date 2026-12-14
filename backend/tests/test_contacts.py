@@ -88,6 +88,38 @@ def test_shared_page_shows_their_account_and_nothing_else(client, accounts):
     assert client.get(f"/s/{c2['share_url'].rsplit('/', 1)[1]}").status_code == 404
 
 
+def test_shared_page_shows_what_settled_what_and_the_receipts_of_what_is_open(client, accounts):
+    a = {k: v["id"] for k, v in accounts.items()}
+    c = _contact(client)
+    p = c["account"]["id"]
+    concert = _entry(client, "2026-10-01", "Concert", [(a["1020"], "-60.00"), (p, "60.00")])
+    repaid = _entry(client, "2026-10-05", "Remboursement concert", [(a["1020"], "60.00"), (p, "-60.00")])
+    open_ = _entry(client, "2026-11-01", "Hôtel Zermatt", [(a["1020"], "-240.00"), (p, "240.00")])
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+
+    def doc(tx, name, kind="receipt"):
+        client.post("/api/receipts", files={"files": (name, png, "image/png")},
+                    data={"transaction_id": str(tx["id"]), "kind": kind})
+        return next(d["id"] for d in client.get(f"/api/transactions/{tx['id']}").json()["receipts"]
+                    if d["filename"] == name)
+
+    hotel, mine, old = doc(open_, "hotel.png"), doc(open_, "virement.png", "payment"), doc(concert, "concert.png")
+    assert client.post("/api/open-items/match", json={"line_ids": [_line(concert, p), _line(repaid, p)]}).status_code == 200
+    token = client.post(f"/api/contacts/{c['id']}/share").json()["share_url"].rsplit("/", 1)[1]
+    html = client.get(f"/s/{token}").text
+    # the settled concert is shown with the payment that cleared it
+    settled = html[html.index("Réglé ("):]
+    assert settled.index("Concert") < settled.index("Réglé par") < settled.index("Remboursement concert")
+    # what is still open links its receipt; my proof of payment and settled items' receipts stay private
+    assert f"/s/{token}/documents/{hotel}" in html
+    assert f"/documents/{mine}" not in html and f"/documents/{old}" not in html
+    f = client.get(f"/s/{token}/documents/{hotel}")
+    assert f.status_code == 200 and f.content == png and f.headers["cache-control"] == "no-store"
+    assert client.get(f"/s/{token}/documents/{mine}").status_code == 404
+    assert client.get(f"/s/{token}/documents/{old}").status_code == 404
+    assert client.get(f"/s/wrong-token/documents/{hotel}").status_code == 404
+
+
 def test_email_an_invoice_with_its_pdf(client, accounts, monkeypatch):
     from app import mailer
 

@@ -4,7 +4,8 @@ One running account per person (kind ``receivable``, under 1100): what they owe 
 owe them negative; the balance sheet shows a balance in their favour among the debts. The contact holds
 what the books do not: whether it is a person or an organisation, address (for the QR-bill's debtor),
 e-mail, phone, their IBAN, language, and the token of the page shared with them (``/s/<token>``), where
-they see the balance, the invoices with their QR-bill, how to pay, and every entry on their account.
+they see the balance, what is still open (with its receipts), what settled what, the invoices with their
+QR-bill, how to pay, and every entry on their account.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..accounting import AccountingError, create_person_account
 from ..config import get_settings
-from ..models import Account, Contact, Invoice, Ledger, utcnow
+from ..models import Account, Contact, Invoice, Ledger, Receipt, utcnow
 from . import qrbill
 from .errors import NotFound
 
@@ -147,13 +148,57 @@ def locale(c: Contact, ledger: Ledger) -> str:
 
 
 # ----------------------------------------------------------------------------- what they see
+# documents they may open on their page: the proof of what they still owe (not my proofs of payment)
+SHARED_DOC_KINDS = ("receipt", "invoice", "other")
+
+
+def _still_owed(view: dict) -> list[dict]:
+    """Lines on their account they still owe: open, in a partly settled match, or on an open invoice."""
+    lines = [*view["open"], *(ln for m in view["partial"] for ln in m["lines"]),
+             *(ln for i in view["invoices"] if i["status"] == "open" for ln in i["lines"])]
+    return [ln for ln in lines if ln["amount"] > 0]
+
+
+def _documents(db: Session, ledger: Ledger, view: dict) -> dict[int, list[Receipt]]:
+    """The documents of the entries they still owe, per entry."""
+    tx_ids = {ln["transaction_id"] for ln in _still_owed(view)}
+    docs: dict[int, list[Receipt]] = {}
+    for r in db.scalars(select(Receipt).where(Receipt.ledger_id == ledger.id, Receipt.transaction_id.in_(tx_ids or {0}),
+                                              Receipt.kind.in_(SHARED_DOC_KINDS)).order_by(Receipt.id)):
+        docs.setdefault(r.transaction_id, []).append(r)
+    return docs
+
+
+def shared_document(db: Session, ledger: Ledger, c: Contact, rid: int) -> Receipt | None:
+    """A document their page links to, or None: only those of entries they still owe."""
+    from . import openitems
+
+    docs = _documents(db, ledger, openitems.items(db, ledger, c.account_id))
+    return next((r for rs in docs.values() for r in rs if r.id == rid), None)
+
+
 def statement(db: Session, ledger: Ledger, c: Contact) -> dict:
-    """Balance, invoices and every entry on their account, from my side: + they owe me, - I owe them."""
+    """What their page shows, from my side (+ they owe me, - I owe them), grouped as in the app:
+    what is still open (with its receipts), each settlement with the items it cleared and what paid
+    them, their invoices with what each covers, and the whole history."""
     from . import invoices as inv_svc
     from . import openitems
 
     acc = c.account
     view = openitems.items(db, ledger, acc.id)
+    docs = _documents(db, ledger, view)
+    owed = {ln["line_id"] for ln in _still_owed(view)}
+
+    def item(ln: dict) -> dict:
+        shown = docs.get(ln["transaction_id"], []) if ln["line_id"] in owed else []
+        return {**ln, "documents": [{"id": r.id, "filename": r.filename} for r in shown]}
+
+    def group(lines: list[dict]) -> dict:
+        """Items (what was owed) and what settled them; one side may be mine (I owed them)."""
+        lines = sorted(lines, key=lambda x: (x["date"], x["line_id"]))
+        return {"items": [item(ln) for ln in lines if ln["amount"] > 0],
+                "payments": [item(ln) for ln in lines if ln["amount"] < 0]}
+
     status: dict[int, str] = {}
     for m in view["settled"]:
         for ln in m["lines"]:
@@ -181,16 +226,20 @@ def statement(db: Session, ledger: Ledger, c: Contact) -> dict:
                       .order_by(Invoice.issue_date.desc(), Invoice.id.desc())).all()
     invoices = []
     for inv in invs:
-        item = {"id": inv.id, "number": inv.number, "description": inv.description, "issue_date": inv.issue_date,
-                "due_date": inv.due_date, "amount": inv.amount, "status": inv.status, "currency": inv.currency,
-                "remaining": numbers.get(inv.id, {}).get("open", ZERO), "bill": None}
+        seen = numbers.get(inv.id, {})
+        entry = {"id": inv.id, "number": inv.number, "description": inv.description, "issue_date": inv.issue_date,
+                 "due_date": inv.due_date, "amount": inv.amount, "status": inv.status, "currency": inv.currency,
+                 "remaining": seen.get("open", ZERO), "bill": None, **group(seen.get("lines", []))}
         if inv.status == "open":
             try:
-                item["bill"] = inv_svc.qr_bill(db, ledger, inv)
+                entry["bill"] = inv_svc.qr_bill(db, ledger, inv)
             except AccountingError:
                 pass
-        invoices.append(item)
+        invoices.append(entry)
     return {"name": acc.name, "balance": view["balance"], "currency": acc.currency, "history": history,
+            "open": [item(ln) for ln in sorted(view["open"], key=lambda x: (x["date"], x["line_id"]), reverse=True)],
+            "partial": [{"date": m["date"], "open": m["open"], **group(m["lines"])} for m in view["partial"]],
+            "settled": [{"date": m["date"], **group(m["lines"])} for m in view["settled"]],
             "invoices": invoices, "pay": payment_info(ledger, acc)}
 
 
