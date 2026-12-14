@@ -142,8 +142,10 @@ debtor, printed under "Payable by"), e-mail, phone, their IBAN (to pay them back
 of the page shared with them. Suppliers stay on 2000 (bills to pay) and shops are merchants.
 
 **Shared page** `/s/<token>` (`routers/share.py`, server-rendered, no login, outside `/api` and the PWA's
-navigation fallback): the balance, their invoices with QR-bill and PDF, how to pay without an invoice
-(TWINT, plain IBAN), and every entry on their account with its status. The token is 32 random URL-safe
+navigation fallback): the balance; what is still open, with the receipts of what they owe (served at
+`/s/<token>/documents/<id>`, only for those entries, never my proofs of payment); each settlement with the
+items it cleared and what paid them, as in the app; their invoices with QR-bill, PDF and what each covers;
+how to pay without an invoice (TWINT, plain IBAN); and every entry on their account with its status. The token is 32 random URL-safe
 characters; renewing or disabling it closes the old link at once. `no-store`, `noindex`, no referrer, a
 CSP allowing nothing but inline styles.
 

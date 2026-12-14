@@ -1,3 +1,16 @@
+{% macro row(l) -%}
+  <div class="row">
+    <div>{{ l.description }}{% if l.memo %}<div class="memo">{{ l.memo }}</div>{% endif %}
+      <div class="when">{{ date(l.date) }}</div>
+      {% if l.documents %}<div class="docs">{% for doc in l.documents %}<a href="/s/{{ token }}/documents/{{ doc.id }}" target="_blank" rel="noopener">📎 {{ t.receipt }}{% if l.documents|length > 1 %} {{ loop.index }}{% endif %}</a>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="num {% if l.amount > 0 %}owe{% else %}good{% endif %}">{% if l.amount > 0 %}+{% endif %}{{ money(l.amount) }}</div>
+  </div>
+{%- endmacro %}
+{% macro sides(g, items_label, paid_label) -%}
+  {% if g["items"] %}<div class="side">{{ items_label }}</div><div class="rows">{% for l in g["items"] %}{{ row(l) }}{% endfor %}</div>{% endif %}
+  {% if g.payments %}<div class="side">{{ paid_label }}</div><div class="rows paid-by">{% for l in g.payments %}{{ row(l) }}{% endfor %}</div>{% endif %}
+{%- endmacro %}
 <!doctype html>
 <html lang="{{ lang }}">
 <head>
@@ -38,6 +51,17 @@
   td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .memo { color: var(--muted); font-size: 13px; }
+  .rows { display: grid; gap: 0; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row .when { color: var(--muted); font-size: 13px; }
+  .docs a { display: inline-block; margin: 4px 8px 0 0; font-size: 13px; color: var(--accent); }
+  .side { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 0; }
+  .side:first-child { margin-top: 0; }
+  .group { margin-bottom: 10px; }
+  .group .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .paid-by { border-left: 3px solid var(--good); padding-left: 10px; }
+  details > summary { cursor: pointer; font-weight: 600; font-size: 16px; margin: 28px 0 10px; }
   footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 </style>
 </head>
@@ -59,6 +83,17 @@
     <div class="label">{{ t.updated }} {{ date(today) }}</div>
   </section>
 
+  <h2>{{ t.still_open }}</h2>
+  {% if d.open or d.partial %}
+    {% if d.open %}<section class="card group"><div class="memo">{{ t.open_help }}</div><div class="rows">{% for l in d.open %}{{ row(l) }}{% endfor %}</div></section>{% endif %}
+    {% for m in d.partial %}
+    <section class="card group">
+      <div class="head"><span class="when">{{ date(m.date) }}</span><span class="chip">{{ t.partial }} · {{ t.left }} {{ money(m.open) }}</span></div>
+      {{ sides(m, t.owed_items, t.settled_by) }}
+    </section>
+    {% endfor %}
+  {% else %}<section class="card"><span class="good">{{ t.nothing_open }}</span></section>{% endif %}
+
   {% if d.invoices %}
   <h2>{{ t.invoices }}</h2>
   {% for i in d.invoices %}
@@ -79,6 +114,7 @@
         {% endif %}
       </dl>
       <a class="btn" href="/s/{{ token }}/invoices/{{ i.id }}.pdf">{{ t.pdf }}</a>
+      {% if i["items"] or i.payments %}<div style="margin-top:14px">{{ sides(i, t.covers, t.payments) }}</div>{% endif %}
     </div>
     {% if i.bill %}<div class="qr">{{ i.bill.svg|safe }}<div class="memo">{{ t.scan }}</div></div>{% endif %}
   </section>
@@ -97,7 +133,20 @@
   </section>
   {% endif %}
 
-  <h2>{{ t.history }}</h2>
+  {% if d.settled %}
+  <details>
+    <summary>{{ t.settlements }} ({{ d.settled|length }})</summary>
+    {% for m in d.settled %}
+    <section class="card group">
+      <div class="head"><span class="when">{{ date(m.date) }}</span><span class="chip">{{ t.settled }}</span></div>
+      {{ sides(m, t.owed_items, t.settled_by) }}
+    </section>
+    {% endfor %}
+  </details>
+  {% endif %}
+
+  <details>
+  <summary>{{ t.history }}</summary>
   <section class="card table">
     {% if d.history %}
     <div class="memo" style="margin-bottom:8px">{{ t.sign_help }}</div>
@@ -114,6 +163,7 @@
     </table>
     {% else %}<p class="memo">{{ t.empty }}</p>{% endif %}
   </section>
+  </details>
 
   <footer>
     {% if d.pay.email %}{{ t.contact }} <a href="mailto:{{ d.pay.email }}" style="color:inherit">{{ d.pay.email }}</a><br>{% endif %}

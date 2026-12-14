@@ -1,13 +1,14 @@
 """The page shared with a person (/s/<token>): no login, only what concerns them.
 
-What they see: the balance between us, their invoices with the QR-bill (and PDF), how to pay without an
-invoice (TWINT, IBAN), and every entry on their account. A token is 32 random characters; disabling or
+What they see: the balance between us, what is still open (with the receipts of what they owe), each
+settlement with the items it cleared and what paid them, their invoices with the QR-bill (and PDF) and
+what each covers, how to pay without an invoice (TWINT, IBAN), and every entry on their account. A token is 32 random characters; disabling or
 renewing it in the app makes the old link stop working at once."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy.orm import Session
 
 from ..accounting import AccountingError
@@ -36,7 +37,10 @@ LABELS = {
            "sign_help": "+ ce que vous devez (dépense avancée, facture) · − ce que vous avez payé ou ce qui vous est dû", "settled": "réglé", "partial": "en partie réglé",
            "invoiced": "facturé", "open": "ouvert", "empty": "Aucune écriture.", "private":
            "Page personnelle : le lien suffit pour la voir, ne le transmettez pas.", "updated": "État au",
-           "scan": "Scannez avec l’app de votre banque", "contact": "Une question ?"},
+           "scan": "Scannez avec l’app de votre banque", "contact": "Une question ?",
+           "still_open": "À régler", "nothing_open": "Rien n’est ouvert.", "settlements": "Réglé",
+           "owed_items": "Dû", "settled_by": "Réglé par", "covers": "Cette facture couvre", "payments": "Paiements",
+           "left": "Reste", "receipt": "Justificatif", "open_help": "Ce qui n’est pas encore réglé, avec les justificatifs."},
     "en": {"title": "Statement", "for": "for", "owes": "You owe", "owed": "{me} owes you", "even": "All settled",
            "to": "to", "invoices": "Invoices", "invoice": "Invoice", "issued": "of", "due": "due by",
            "remaining": "Left to pay", "paid": "Paid", "pdf": "Download the PDF", "account": "IBAN",
@@ -46,7 +50,10 @@ LABELS = {
            "sign_help": "+ what you owe (an advance, an invoice) · − what you paid or what is owed to you", "settled": "settled", "partial": "partly settled",
            "invoiced": "invoiced", "open": "open", "empty": "No entries.", "private":
            "Personal page: anyone with the link can see it, do not pass it on.", "updated": "As of",
-           "scan": "Scan with your banking app", "contact": "A question?"},
+           "scan": "Scan with your banking app", "contact": "A question?",
+           "still_open": "Still open", "nothing_open": "Nothing is open.", "settlements": "Settled",
+           "owed_items": "Owed", "settled_by": "Settled by", "covers": "This invoice covers", "payments": "Payments",
+           "left": "Left", "receipt": "Receipt", "open_help": "What is not settled yet, with the receipts."},
 }
 
 NOT_FOUND = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
@@ -93,3 +100,14 @@ def invoice_pdf(token: str, iid: int, db: Session = Depends(get_db)):
         return HTMLResponse(NOT_FOUND, status_code=404, headers=HEADERS)
     return Response(content, media_type="application/pdf",
                     headers={**HEADERS, "Content-Disposition": f'inline; filename="{name}"'})
+
+
+@router.get("/s/{token}/documents/{rid}")
+def document(token: str, rid: int, db: Session = Depends(get_db)):
+    """A receipt of an entry they still owe (the page links only those)."""
+    c = _contact(db, token)
+    r = contacts.shared_document(db, db.get(Ledger, c.ledger_id), c, rid) if c else None
+    if r is None:
+        return HTMLResponse(NOT_FOUND, status_code=404, headers=HEADERS)
+    return FileResponse(r.storage_path, media_type=r.mime_type, filename=r.filename,
+                        content_disposition_type="inline", headers=HEADERS)
