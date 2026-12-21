@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { AccountPicker } from '../components/AccountPicker'
 import { CopyButton } from '../components/Copy'
 import { Field, PageTitle, Segmented, useToast } from '../components/ui'
 import { api } from '../lib/api'
@@ -67,6 +68,13 @@ export function SettingsPage() {
           options={[{ value: 'value', label: t('bank_date_value') }, { value: 'booking', label: t('bank_date_booking') }]}
         />
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('bank_date_help')}</p>
+      </div>
+
+      <div className="card space-y-2 p-4">
+        <Field label={t('quick_default_account')} hint={t('quick_default_help')}>
+          <AccountPicker value={(s.quick_account_id as number) ?? null} types={['asset', 'liability']}
+            onChange={(id) => { patch.mutate({ settings: { quick_account_id: id } }); qc.invalidateQueries({ queryKey: ['quick'] }) }} />
+        </Field>
       </div>
 
       <InvoicingCard />
@@ -222,6 +230,18 @@ function McpCard() {
           <li>{t('shortcuts_step2')}</li>
           <li>{t('shortcuts_step3')}</li>
           <li>{t('shortcuts_step4')}</li>
+        </ol>
+      </div>
+
+      <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+        <div className="text-sm font-medium">{t('siri')}</div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('siri_help')}</p>
+        {info.data && url(t('siri_url'), info.data.inbox_url + '/expense')}
+        <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-400">
+          <li>{t('shortcuts_step1')}</li>
+          <li>{t('siri_step1')}</li>
+          <li>{t('siri_step2')}</li>
+          <li>{t('siri_step3')}</li>
         </ol>
       </div>
 

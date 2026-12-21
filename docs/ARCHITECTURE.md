@@ -14,6 +14,7 @@ app/books/                                        ← the ONLY code that changes
     entries.py     create · edit · classify · confirm · delete · off-statement · absorb
     statement.py   book a statement line · link · unlink · merge transfer halves · delete an import
     documents.py   attach · detach · delete a document (and the entry it alone created)
+    quick.py       quick entries: "12.50 Migros" → default account, category from rules / history / AI
     invoices.py    bills to pay and invoices sent: booking · payments · numbering · QR-bill data
     openitems.py   who owes what: match lines that settle each other · open items · suggestions
     qrbill.py      Swiss QR-bill: references (QRR / SCOR), payload, QR code (pure, no database)
@@ -90,6 +91,15 @@ statement lines and entries:
 Statement balances (camt, or a CSV's balance column) are stored per file in the account's natural
 sign (a card's: what is owed). A CSV balance column also shows where a row is missing: each balance
 must follow from the previous one plus the rows between.
+
+## Quick entries
+
+`books/quick.py`: an expense or income from an amount and a few words, from the app's quick form or
+dictated to Siri (`POST /api/inbox/expense` with a personal access token; dictation forms such as
+"12 francs 50", "8.-", "hier" are parsed). Paid from the ledger's default account (`quick_account_id`)
+unless another is given. Classified as imports are, so a category is never required: the one chosen
+(confirmed), else a rule, else where the merchant's last entries went (to review), else the AI (on
+suspense meanwhile). When the statement arrives, its line links to the entry like any manual one.
 
 ## Open items and invoices
 

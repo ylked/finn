@@ -9,6 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, history
 from .accounting import AccountingError
+from .books.quick import QuickError
 from .budgets.service import BudgetError
 from .books.errors import Conflict, NotFound
 from .config import get_settings
@@ -20,6 +21,7 @@ from .routers import (
     contacts,
     imports,
     inbox,
+    quick,
     insights,
     invoices,
     merchants,
@@ -69,7 +71,7 @@ async def csrf_and_headers(request: Request, call_next):
         and request.method in ("POST", "PUT", "PATCH", "DELETE")
         and request.headers.get("x-finn") != "1"
         # token clients (Apple Shortcuts...): a bearer token is never sent by a browser on its own
-        and not (request.url.path == "/api/inbox" and request.headers.get("authorization", "").lower().startswith("bearer "))
+        and not (request.url.path in ("/api/inbox", "/api/inbox/expense") and request.headers.get("authorization", "").lower().startswith("bearer "))
     ):
         return JSONResponse({"detail": "Missing X-Finn header"}, status_code=403)
     response = await call_next(request)
@@ -91,7 +93,7 @@ api.add_middleware(
 )
 
 for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
-          reports.router, insights.router, invoices.router, tokens.router, inbox.router, reconcile.router,
+          reports.router, insights.router, invoices.router, tokens.router, inbox.router, quick.router, reconcile.router,
           openitems.router, contacts.router, share.router, budgets.router):
     api.include_router(r)
 
@@ -117,6 +119,7 @@ def _not_found(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
+@api.exception_handler(QuickError)
 @api.exception_handler(BudgetError)
 @api.exception_handler(AccountingError)
 def _accounting(request: Request, exc: ValueError):

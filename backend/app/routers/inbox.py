@@ -1,6 +1,7 @@
-"""Document inbox for scripts and Apple Shortcuts: send a PDF or photo with a personal access token.
+"""Inbox for scripts and Apple Shortcuts, with a personal access token: documents and quick expenses.
 
     POST /api/inbox?kind=receipt|invoice
+    POST /api/inbox/expense             {"text": "12.50 Migros"} (or the text itself as the body)
     Authorization: Bearer finn_...        (a token with write access, from Settings)
 
 The body is either a multipart form (any field holding a file; several files allowed) or the
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from sqlalchemy import select
@@ -22,6 +24,7 @@ from starlette.datastructures import Headers
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from ..auth import Ctx
+from ..books import quick
 from ..config import get_settings
 from ..db import get_db
 from ..models import ApiToken, Invoice, Ledger, LedgerMember, User
@@ -106,3 +109,35 @@ async def inbox(request: Request, kind: str = "receipt", filename: str | None = 
     if s.vision_enabled:
         msg += " · lecture IA en cours / AI reading"
     return {"ok": True, "kind": kind, "count": n, "ids": ids, "message": msg, "url": url}
+
+
+@router.post("/expense")
+async def expense(request: Request, c: Ctx = Depends(token_ctx), db: Session = Depends(get_db)):
+    """A quick expense, e.g. dictated to Siri: "12.50 Migros", "hier 30 francs resto".
+
+    JSON ``{"text": ..., "amount"?, "account"? (code, else the default account), "date"?, "income"?}``
+    or the text alone as the body. Answers a sentence to show, and the entry's link."""
+    ctype = request.headers.get("content-type", "")
+    if ctype.startswith("application/json"):
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(422, "Send a JSON object with a text")
+    else:
+        body = {"text": (await request.body()).decode("utf-8", "replace")}
+    text = str(body.get("text") or "").strip()[:500]
+    try:
+        amount = Decimal(str(body["amount"]).replace(",", ".")) if body.get("amount") not in (None, "") else None
+        date = dt.date.fromisoformat(str(body["date"])[:10]) if body.get("date") else None
+    except (InvalidOperation, ValueError) as e:
+        raise HTTPException(422, "amount must be a number and date YYYY-MM-DD") from e
+    tx, how = quick.add(db, c.ledger, text=text, amount=amount, date=date, account_code=body.get("account") or None,
+                        income=bool(body.get("income")), user_id=c.user.id)
+    db.commit()
+    if how == "ai":
+        worker.wake()
+    pay, other = quick.sides(tx)
+    where = {"ai": "l’IA va la classer / the AI will classify it",
+             "chosen": other.account.name}.get(how, f"{other.account.name} (à vérifier / to review)")
+    msg = f"{c.ledger.base_currency} {abs(pay.amount):.2f} · {tx.description} → {where}"
+    return {"ok": True, "id": tx.id, "classified": how, "message": msg,
+            "url": f"{get_settings().app_base_url.rstrip('/')}/transactions/{tx.id}"}
