@@ -31,8 +31,10 @@ export function fmtDate(d: string | null | undefined, locale: string): string {
   return locale === 'fr' ? `${day}.${m}.${y}` : `${y}-${m}-${day}`
 }
 
-export function today(): string {
+/** Today (or n days from it) as YYYY-MM-DD, local time. */
+export function today(offsetDays = 0): string {
   const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 

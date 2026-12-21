@@ -82,6 +82,13 @@ def patch_ledger(body: LedgerSettingsIn, c: Ctx = Depends(writer), db: Session =
             except qrbill.QrBillError as e:
                 raise HTTPException(422, f"Invoicing: {e}") from e
 
+        if body.settings.get("quick_account_id") is not None:
+            from ..books.quick import payment_account
+
+            try:
+                payment_account(db, c.ledger, int(body.settings["quick_account_id"]))  # refused if not one
+            except (TypeError, ValueError) as e:
+                raise HTTPException(422, f"Default payment account: {e}") from e
         before = get_setting(c.ledger, "bank_date")
         c.ledger.settings = {**(c.ledger.settings or {}), **body.settings}
         if get_setting(c.ledger, "bank_date") != before:

@@ -3,6 +3,7 @@ import { Paperclip, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AccountPicker } from '../components/AccountPicker'
+import { QuickEntry } from '../components/QuickEntry'
 import { Field, PageTitle, Segmented, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { cents, cls, money, parseAmount, today } from '../lib/format'
@@ -10,7 +11,7 @@ import { useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
 import type { Transaction } from '../lib/types'
 
-type Mode = 'expense' | 'income' | 'transfer' | 'advanced'
+type Mode = 'quick' | 'expense' | 'income' | 'transfer' | 'advanced'
 type Split = { key: number; account_id: number | null; amount: string; memo: string }
 type JLine = { key: number; account_id: number | null; debit: string; credit: string; memo: string }
 
@@ -22,7 +23,7 @@ export function NewEntry() {
   const nav = useNavigate()
   const refresh = useRefreshLedger()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [mode, setMode] = useState<Mode>('expense')
+  const [mode, setMode] = useState<Mode>('quick')
   const [date, setDate] = useState(today())
   const [description, setDescription] = useState('')
   const [counterparty, setCounterparty] = useState('')
@@ -93,6 +94,7 @@ export function NewEntry() {
           value={mode}
           onChange={setMode}
           options={[
+            { value: 'quick', label: t('mode_quick') },
             { value: 'expense', label: t('mode_expense') },
             { value: 'income', label: t('mode_income') },
             { value: 'transfer', label: t('mode_transfer') },
@@ -100,6 +102,7 @@ export function NewEntry() {
           ]}
         />
       </div>
+      {mode === 'quick' ? <QuickEntry /> : (
       <div className="card space-y-4 p-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('date')}>
@@ -206,6 +209,7 @@ export function NewEntry() {
           {t('save')}
         </button>
       </div>
+      )}
     </div>
   )
 }
