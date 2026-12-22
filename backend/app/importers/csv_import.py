@@ -185,6 +185,9 @@ def _fallback_date_column(rows: list[list[str]], m: CsvMapping, header: list[str
     return best if best is not None and best_n * 2 >= len(rows) else None
 
 
+# an undated row adding up the file's rows (Viseca: "Total des écritures de carte"): checked, not imported
+TOTAL = re.compile(r"\btota(?:l|ux)\b|\bsumme\b", re.IGNORECASE)
+
 # an undated row giving the balance before the statement's rows (Viseca: "Report de solde")
 CARRIED = re.compile(r"report de solde|solde report[ée]|solde pr[ée]c[ée]dent|ancien solde|saldovortrag|saldo[ -]?übertrag|"
                      r"balance (?:brought|carried) forward|previous balance", re.IGNORECASE)
@@ -239,6 +242,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
     report = CsvReport(entries, errors, rows=len(rows))
     chain: list[tuple[int, dt.date, Decimal, Decimal | None]] = []  # (line, date, amount, balance) of dated rows
     carried: Decimal | None = None  # a balance carried forward ("Report de solde"), seen from the holder
+    totals: list[tuple[int, Decimal]] = []  # (line, net amount) of the file's totals rows
     for n, row in enumerate(rows, start=1 + m.skip_rows + (1 if m.has_header else 0)):
         try:
             date = _parse_date(_col(header, row, m.date_column), m.date_format)
@@ -247,6 +251,10 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
             if date is None and fallback is not None and fallback < len(row):
                 date = _date_or_none(row[fallback].strip() or None, m.date_format)
             if date is None:
+                if TOTAL.search(" ".join(row)) and _has_amount(header, row, m):
+                    report.ignored += 1  # checked against the rows once they are all read
+                    totals.append((n, _amount(header, row, m, sign_out, sign_in)))
+                    continue
                 if CARRIED.search(" ".join(row)) and _has_amount(header, row, m):
                     report.ignored += 1  # not a movement: the balance before the first row
                     carried = _amount(header, row, m, sign_out, sign_in)
@@ -296,6 +304,11 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
             )
         except CsvError as e:
             errors.append(f"Line {n}: {e}")
+    moved = sum((e.amount for e in entries), Decimal(0))
+    for n, total in totals:
+        if total != moved:
+            errors.append(f"Line {n}: the file's total ({total}) differs from its rows ({moved}): a row was not read / "
+                          f"le total du fichier ({total}) diffère de ses lignes ({moved}) : une ligne n’a pas été lue")
     if m.balance_column:
         _balances(report, chain, debt)
     elif carried is not None:  # the statement's own starting point: its end follows from the rows
