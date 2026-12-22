@@ -264,7 +264,8 @@ def list_batches(account_id: int | None = None, c: Ctx = Depends(ctx), db: Sessi
             rec = reconciliation(db, b.account, b.to_date)
             o.computed_balance = rec["statement_balance"]
             o.ledger_balance = rec["ledger_balance"]
-            o.balance_ok = rec["statement_balance"] == b.closing_balance
+            # the statement's lines, or the books (a card's payments may be booked from the bank's side)
+            o.balance_ok = b.closing_balance in (rec["statement_balance"], rec["ledger_balance"])
             if b.opening_balance is not None and b.from_date and not o.balance_ok:
                 # a difference from before the statement makes every later one differ too: tell them apart.
                 # The books, not the statement lines: a card's payments may be booked from the bank's side.

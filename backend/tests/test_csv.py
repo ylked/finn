@@ -282,6 +282,11 @@ def test_balance_carried_forward_gives_the_statement_balances(client, accounts):
     # the books lack what was owed before it (no earlier statement): its own lines are complete, the
     # difference comes from before
     assert b["balance_ok"] is False and b["period_ok"] is True and Decimal(b["carried_difference"]) == Decimal("348.10")
+    # what was owed before is booked (the last bill, paid from the bank): the books now agree with it
+    _entry = client.post("/api/transactions", json={"date": "2026-11-30", "description": "Achats précédents", "lines": [
+        {"account_id": card, "amount": "-348.10"}, {"account_id": accounts["4100"]["id"], "amount": "348.10"}]})
+    assert _entry.status_code == 200, _entry.text
+    assert client.get("/api/imports").json()[0]["balance_ok"] is True
 
 
 def csv_import_report(data: bytes):
