@@ -293,3 +293,20 @@ def csv_import_report(data: bytes):
     from app.importers.csv_import import parse_report
 
     return parse_report(data, CsvMapping(**CARD_MAP), "CHF", debt=True)
+
+
+def test_invoice_adds_up_with_lines_known_from_an_earlier_export(client, accounts):
+    """The year's export brought two purchases; the invoice lists them again (skipped as known) with one
+    new: the invoice still adds up (the integrity check runs after the test)."""
+    import json
+
+    card = accounts["2051"]["id"]
+    export = b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n1;11.11.2026;APPLE;19.5;;12.11.2026\n1;13.11.2026;COOP;3.0;;16.11.2026\n"
+    invoice = (b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n;;Report de solde;10.00;;\n"
+               b"1;11.11.2026;APPLE;19.50;;12.11.2026\n1;13.11.2026;COOP;3.00;;16.11.2026\n1;20.11.2026;TODOIST;7.00;;21.11.2026\n")
+    client.post("/api/imports", files={"files": ("t.csv", export)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    r = client.post("/api/imports", files={"files": ("i.csv", invoice)},
+                    data={"account_id": card, "mapping": json.dumps(CARD_MAP)}).json()["results"][0]
+    assert r["new"] == 1 and r["duplicates"] == 2
+    b = client.get("/api/imports").json()[0]
+    assert Decimal(b["opening_balance"]) == 10 and Decimal(b["closing_balance"]) == Decimal("39.50")
