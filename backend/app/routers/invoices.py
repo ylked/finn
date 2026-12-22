@@ -115,11 +115,7 @@ def list_invoices(status: str | None = None, direction: str | None = None, c: Ct
     for inv in invs:
         # keep the stored status in line with the books (a booking or payment may have been edited)
         before = inv.status
-        if not svc.is_booked(db, inv):
-            inv.status = "draft"
-        else:
-            r = rems.get(inv.id, Decimal(0))
-            inv.status = "paid" if r <= 0 else "open"
+        inv.status = svc.status_of(db, inv, rems.get(inv.id, Decimal(0)))
         if inv.status != before:
             svc.refresh(db, inv, rems.get(inv.id))
             changed = True
@@ -130,7 +126,7 @@ def list_invoices(status: str | None = None, direction: str | None = None, c: Ct
         invs = [i for i in invs if i.status in wanted]
     far = dt.date(9999, 1, 1)
     # open: soonest deadline first; paid: most recent first
-    invs.sort(key=lambda i: ({"draft": 0, "open": 1, "paid": 2}[i.status],
+    invs.sort(key=lambda i: ({"draft": 0, "open": 1, "paid": 2, "carried": 2}[i.status],
                              (i.due_date or far) if i.status == "open" else far,
                              -(i.paid_date or i.issue_date or dt.date.min).toordinal(), -i.id))
     return [_out(db, i, rems.get(i.id, i.amount or Decimal(0))) for i in invs]

@@ -114,7 +114,7 @@ export interface InvoiceBrief {
   role: 'booking' | 'payment'
 }
 
-export type InvoiceStatus = 'draft' | 'open' | 'paid'
+export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'carried'
 
 export interface Invoice {
   id: number
