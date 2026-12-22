@@ -276,7 +276,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
                 orig_amt = orig_ccy = None
             ref = _col(header, row, m.reference_column)
             amount = amount.quantize(Decimal("0.01"))  # "3.0" and "3.00" are one amount, in the key too
-            base = ref or f"{date}|{amount}|{re.sub(r'\\s+', ' ', desc.lower())}"
+            base = ref or f"{date}|{amount}|{' '.join(desc.lower().split())}"  # padding does not count
             seen[base] = seen.get(base, 0) + 1
             key = "csv:" + hashlib.sha256(f"{base}#{seen[base]}".encode()).hexdigest()[:40]
             entries.append(
