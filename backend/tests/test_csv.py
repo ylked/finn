@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from app.importers.csv_import import CsvMapping, parse
+from app.importers.csv_import import CsvMapping, parse, parse_report
 
 M = CsvMapping(date_column="Date", date_format="%d.%m.%Y", amount_mode="debit_credit",
                debit_column="Debit", credit_column="Credit", description_columns=["Text"])
@@ -123,12 +123,21 @@ def test_row_with_amount_but_no_date_is_reported_not_dropped():
     data = (b"Date;Texte;Debit;Credit\n"
             b"18.11.2026;SHOP;15.63;\n"
             b";MYSTERY;;500.00\n"
-            b";Total;15.63;500.00\n"  # a summary line is reported too: better a false alarm than a silent loss
             b";;;\n")
     m = CsvMapping(**{**CARD_MAP, "date_column": "Date"})
     entries, errors = parse(data, m, "CHF")
     assert len(entries) == 1
-    assert len(errors) == 2 and all("no date" in e for e in errors)
+    assert len(errors) == 1 and "no date" in errors[0]
+
+
+def test_totals_row_checks_the_file_instead_of_being_reported():
+    """Viseca ends with "Total des écritures de carte": it proves every row was read, or says what is missing."""
+    head = b"Date;Texte;Debit;Credit\n18.11.2026;SHOP;15.63;\n19.11.2026;TRANSFERT;;100.00\n"
+    m = CsvMapping(**{**CARD_MAP, "date_column": "Date"})
+    r = parse_report(head + b";Total des \xe9critures de carte;15.63;100.00\n", m, "CHF")
+    assert not r.errors and len(r.entries) == 2 and r.ignored == 1 and r.rows == 3
+    r = parse_report(head + b";Total des \xe9critures de carte;35.63;100.00\n", m, "CHF")  # a 20.00 row not read
+    assert len(r.errors) == 1 and "Line 4" in r.errors[0] and "64.37" in r.errors[0] and "84.37" in r.errors[0]
 
 
 def test_new_export_read_with_other_settings_does_not_duplicate(client, accounts):
