@@ -345,3 +345,21 @@ def test_reread_with_a_corrected_profile_changes_only_dates(client, accounts):
     later = data + b"1;06.01.2026;MIGROS;12.00;;07.01.2026\n"
     r = client.post("/api/imports", files={"files": ("t2.csv", later)}, data={"account_id": card, "profile_id": str(pid)}).json()["results"][0]
     assert r["new"] == 1 and r["duplicates"] == 2, r
+
+
+def test_card_lines_complete_with_payments_known_only_from_its_bills(client, accounts):
+    """The card's exports have no bill payments (only its PDF bills do): a payment from the bank marked
+    as on no statement still completes the card's lines, so the account shows no error."""
+    import json
+
+    card, bank = accounts["2051"]["id"], accounts["1020"]["id"]
+    export = b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n1;01.10.2026;COOP;30.00;;02.10.2026\n1;08.11.2026;SBB;12.00;;09.11.2026\n"
+    client.post("/api/imports", files={"files": ("t.csv", export)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    pay = client.post("/api/transactions", json={"date": "2026-11-05", "description": "Paiement facture carte", "lines": [
+        {"account_id": bank, "amount": "-30"}, {"account_id": card, "amount": "30"}]}).json()
+    client.put(f"/api/transactions/{pay['id']}/off-statement", json={"value": True})
+    invoice = b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n;;Report de solde;12.00;;\n1;20.11.2026;TODOIST;7.00;;21.11.2026\n"
+    client.post("/api/imports", files={"files": ("i.csv", invoice)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    a = next(x for x in client.get("/api/reports/checks").json()["accounts"] if x["account_id"] == card)
+    assert Decimal(a["balance"]["statement"]) == 19 and Decimal(a["balance"]["difference"]) == 0
+    assert a["balance"]["lines_complete"] is True

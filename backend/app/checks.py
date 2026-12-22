@@ -103,6 +103,14 @@ def transit_total(acc: Account, transit: dict[int, tuple[dt.date, Decimal]], at:
     return raw if acc.type in ("asset", "expense") else -raw
 
 
+def _off_statement(db: Session, acc: Account, at: dt.date) -> Decimal:
+    """What the entries marked as on no statement moved on the account up to ``at`` (its natural sign)."""
+    total = db.scalar(select(func.coalesce(func.sum(JournalLine.amount), 0)).join(Transaction).where(
+        JournalLine.account_id == acc.id, JournalLine.bank_entry_id.is_(None), Transaction.off_statement.is_(True),
+        Transaction.date <= at))
+    return Decimal(total) * (1 if acc.type in ("asset", "expense") else -1)
+
+
 def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> dict:
     batches = list(db.scalars(select(ImportBatch).where(ImportBatch.account_id == acc.id)))
     first = min((b.from_date for b in batches if b.from_date), default=None)
@@ -125,8 +133,10 @@ def account_check(db: Session, ledger: Ledger, acc: Account, today: dt.date) -> 
             "in_transit": moving,
             # books minus what is in transit vs the statement: anything left is a real difference
             "difference": rec["ledger_balance"] - moving - closing_batch.closing_balance,
-            # the imported lines themselves add up to the closing balance (else lines or the opening balance are missing)
-            "lines_complete": rec["statement_balance"] == closing_batch.closing_balance,
+            # the imported lines, with the entries marked as on no statement (a card's payments known only from
+            # its PDF bills...), add up to the closing balance (else lines or the opening balance are missing)
+            "lines_complete": rec["statement_balance"] + _off_statement(db, acc, closing_batch.to_date)
+                              == closing_batch.closing_balance,
         }
 
     unbooked = db.scalars(

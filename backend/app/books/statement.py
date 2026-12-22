@@ -109,7 +109,13 @@ def reread(db: Session, ledger: Ledger, batch: ImportBatch, m: CsvMapping) -> in
     if batch.kind != "csv":
         raise AccountingError("Only CSV imports are read with a mapping")
     lines = list(db.scalars(select(BankEntry).where(BankEntry.batch_id == batch.id).order_by(BankEntry.id)))
-    if not lines:
+    if not lines:  # all its rows were known from other files: only its period is read again
+        own = kept_file(ledger.id, batch.file_sha256)
+        if own is not None:
+            dates = [e.booking_date for e in csv_import.parse_report(
+                own.read_bytes(), m, batch.account.currency, debt=batch.account.type == "liability").entries]
+            if dates:
+                batch.from_date, batch.to_date = min(dates), max(dates)
         return 0
     rows = [list(be.raw["row"]) for be in lines]
     width = max(len(r) for r in rows)
