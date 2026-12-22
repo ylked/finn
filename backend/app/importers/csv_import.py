@@ -185,6 +185,11 @@ def _fallback_date_column(rows: list[list[str]], m: CsvMapping, header: list[str
     return best if best is not None and best_n * 2 >= len(rows) else None
 
 
+# an undated row giving the balance before the statement's rows (Viseca: "Report de solde")
+CARRIED = re.compile(r"report de solde|solde report[ée]|solde pr[ée]c[ée]dent|ancien solde|saldovortrag|saldo[ -]?übertrag|"
+                     r"balance (?:brought|carried) forward|previous balance", re.IGNORECASE)
+
+
 def _has_amount(header: list[str], row: list[str], m: CsvMapping) -> bool:
     cols = [m.debit_column, m.credit_column] if m.amount_mode == "debit_credit" else [m.amount_column]
     for c in cols:
@@ -204,8 +209,9 @@ class CsvReport:
     errors: list[str]
     rows: int = 0
     zero: int = 0  # dated rows of amount 0
-    ignored: int = 0  # rows with neither date nor amount (totals, notes)
-    # from the balance column, seen from the holder (+ money in): before the first row, after the last
+    ignored: int = 0  # rows that are not movements: neither date nor amount (totals, notes), a balance carried forward
+    # seen from the holder (+ money in), before the first row and after the last: from the balance column, or
+    # from a balance carried forward plus the rows
     opening_balance: Decimal | None = None
     closing_balance: Decimal | None = None
 
@@ -232,6 +238,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
     fallback = _fallback_date_column(rows, m, header)
     report = CsvReport(entries, errors, rows=len(rows))
     chain: list[tuple[int, dt.date, Decimal, Decimal | None]] = []  # (line, date, amount, balance) of dated rows
+    carried: Decimal | None = None  # a balance carried forward ("Report de solde"), seen from the holder
     for n, row in enumerate(rows, start=1 + m.skip_rows + (1 if m.has_header else 0)):
         try:
             date = _parse_date(_col(header, row, m.date_column), m.date_format)
@@ -240,23 +247,19 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
             if date is None and fallback is not None and fallback < len(row):
                 date = _date_or_none(row[fallback].strip() or None, m.date_format)
             if date is None:
+                if CARRIED.search(" ".join(row)) and _has_amount(header, row, m):
+                    report.ignored += 1  # not a movement: the balance before the first row
+                    carried = _amount(header, row, m, sign_out, sign_in)
+                    continue
                 if _has_amount(header, row, m):
                     errors.append(f"Line {n}: an amount but no date, not imported / un montant sans date, non importé")
                 else:
                     report.ignored += 1  # a total, a note: neither date nor amount
                 continue
-            if m.amount_mode == "debit_credit":
-                out_ = parse_amount(_col(header, row, m.debit_column), m.decimal_separator) or Decimal(0)
-                in_ = parse_amount(_col(header, row, m.credit_column), m.decimal_separator) or Decimal(0)
-                # a value with the column's unusual sign is a reversal (e.g. a refund written as -6.75 under debit)
-                amount = in_ * sign_in - out_ * sign_out
-            else:
-                amount = parse_amount(_col(header, row, m.amount_column), m.decimal_separator)
-                if amount is None:
-                    errors.append(f"Line {n}: a date but no amount, not imported / une date sans montant, non importé")
-                    continue
-            if m.invert_sign:
-                amount = -amount
+            amount = _amount(header, row, m, sign_out, sign_in)
+            if amount is None:
+                errors.append(f"Line {n}: a date but no amount, not imported / une date sans montant, non importé")
+                continue
             if m.balance_column:
                 chain.append((n, date, amount, parse_amount(_col(header, row, m.balance_column), m.decimal_separator)))
             if amount == 0:
@@ -272,6 +275,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
             else:
                 orig_amt = orig_ccy = None
             ref = _col(header, row, m.reference_column)
+            amount = amount.quantize(Decimal("0.01"))  # "3.0" and "3.00" are one amount, in the key too
             base = ref or f"{date}|{amount}|{re.sub(r'\\s+', ' ', desc.lower())}"
             seen[base] = seen.get(base, 0) + 1
             key = "csv:" + hashlib.sha256(f"{base}#{seen[base]}".encode()).hexdigest()[:40]
@@ -279,7 +283,7 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
                 ParsedEntry(
                     booking_date=date,
                     value_date=_parse_date(_col(header, row, m.value_date_column), m.date_format),
-                    amount=amount.quantize(Decimal("0.01")),
+                    amount=amount,
                     currency=ccy[:3].upper(),
                     description=desc[:2000],
                     counterparty=cp,
@@ -294,7 +298,24 @@ def parse_report(content: bytes, m: CsvMapping, default_currency: str, *, debt: 
             errors.append(f"Line {n}: {e}")
     if m.balance_column:
         _balances(report, chain, debt)
+    elif carried is not None:  # the statement's own starting point: its end follows from the rows
+        report.opening_balance = carried.quantize(Decimal("0.01"))
+        report.closing_balance = report.opening_balance + sum((e.amount for e in entries), Decimal(0))
     return report
+
+
+def _amount(header: list[str], row: list[str], m: CsvMapping, sign_out: int, sign_in: int) -> Decimal | None:
+    """The row's amount seen from the holder (+ money in), or None when the amount column is empty."""
+    if m.amount_mode == "debit_credit":
+        out_ = parse_amount(_col(header, row, m.debit_column), m.decimal_separator) or Decimal(0)
+        in_ = parse_amount(_col(header, row, m.credit_column), m.decimal_separator) or Decimal(0)
+        # a value with the column's unusual sign is a reversal (e.g. a refund written as -6.75 under debit)
+        amount = in_ * sign_in - out_ * sign_out
+    else:
+        amount = parse_amount(_col(header, row, m.amount_column), m.decimal_separator)
+        if amount is None:
+            return None
+    return -amount if m.invert_sign else amount
 
 
 def _balances(report: CsvReport, chain: list[tuple[int, dt.date, Decimal, Decimal | None]], debt: bool) -> None:

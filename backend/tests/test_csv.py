@@ -233,3 +233,46 @@ def test_csv_balances_are_checked_against_the_books(client, accounts):
                     data={"account_id": card, "mapping": json.dumps({**BAL_MAP, "invert_sign": True})}).json()["results"][0]
     assert r["status"] == "ok" and r["new"] == 0
     assert Decimal(client.get("/api/imports").json()[0]["closing_balance"]) == Decimal("45.00")
+
+
+def test_same_purchase_in_two_exports_with_amounts_written_differently(client, accounts):
+    """The year's transactions export writes 19.5, the monthly invoice 19.50 (and the card number
+    differently): one purchase, imported once."""
+    import json
+
+    card = accounts["2051"]["id"]
+    export = (b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n"
+              b"5170 71XX;11.11.2026;APPLE.COM/BILL;19.5;;12.11.2026\n5170 71XX;13.11.2026;APPLE.COM/BILL;3.0;;16.11.2026\n")
+    invoice = (b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n"
+               b"517071XX;11.11.2026;APPLE.COM/BILL;19.50;;12.11.2026\n517071XX;13.11.2026;APPLE.COM/BILL;3.00;;16.11.2026\n"
+               b"517071XX;20.11.2026;TODOIST;7.00;;21.11.2026\n")
+    client.post("/api/imports", files={"files": ("transactions.csv", export)}, data={"account_id": card, "mapping": json.dumps(CARD_MAP)})
+    r = client.post("/api/imports", files={"files": ("invoice.csv", invoice)},
+                    data={"account_id": card, "mapping": json.dumps(CARD_MAP)}).json()["results"][0]
+    assert r["new"] == 1 and r["duplicates"] == 2, r
+
+
+def test_balance_carried_forward_gives_the_statement_balances(client, accounts):
+    """A card invoice starts with the balance carried from the last one ("Report de solde", no date):
+    the opening balance; the closing follows from the rows, so the books can be checked against it."""
+    import json
+
+    card = accounts["2051"]["id"]
+    data = (b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n"
+            b";;Report de solde;348.1;;\n"
+            b"1;03.12.2026;VOTRE PAIEMENT QR;;348.10;04.12.2026\n"
+            b"1;08.12.2026;TODOIST;7.00;;09.12.2026\n")
+    rep = csv_import_report(data)
+    assert not rep.errors and rep.ignored == 1 and len(rep.entries) == 2
+    assert rep.opening_balance == Decimal("-348.10") and rep.closing_balance == Decimal("-7.00")  # owed
+    r = client.post("/api/imports", files={"files": ("invoice.csv", data)},
+                    data={"account_id": card, "mapping": json.dumps(CARD_MAP)}).json()["results"][0]
+    assert r["status"] == "ok" and not r["errors"]
+    b = client.get("/api/imports").json()[0]
+    assert Decimal(b["opening_balance"]) == Decimal("348.10") and Decimal(b["closing_balance"]) == Decimal("7.00")
+
+
+def csv_import_report(data: bytes):
+    from app.importers.csv_import import parse_report
+
+    return parse_report(data, CsvMapping(**CARD_MAP), "CHF", debt=True)
