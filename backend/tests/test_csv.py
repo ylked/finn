@@ -335,6 +335,13 @@ def test_reread_with_a_corrected_profile_changes_only_dates(client, accounts):
     assert [e["date"] for e in lines["entries"]] == ["2026-01-02", "2026-01-05"] and lines["from_date"] == "2026-01-02"
     txs = client.get("/api/transactions", params={"account_id": card}).json()["items"]
     assert sorted(t["date"] for t in txs if t["source"] == "csv") == ["2025-12-31", "2026-01-03"]  # still by purchase
+    # a file whose known lines live in another import keeps its whole period
+    inv = b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n1;03.01.2026;COOP;8.00;;05.01.2026\n1;08.01.2026;SBB;4.00;;09.01.2026\n"
+    client.post("/api/imports", files={"files": ("i.csv", inv)}, data={"account_id": card, "mapping": json.dumps(wrong)})
+    ib = next(b for b in client.get("/api/imports").json() if b["filename"] == "i.csv")
+    assert client.post(f"/api/imports/{ib['id']}/reread", json={"profile_id": pid}).status_code == 200
+    ib = next(b for b in client.get("/api/imports").json() if b["filename"] == "i.csv")
+    assert (ib["from_date"], ib["to_date"]) == ("2026-01-05", "2026-01-09")
     later = data + b"1;06.01.2026;MIGROS;12.00;;07.01.2026\n"
     r = client.post("/api/imports", files={"files": ("t2.csv", later)}, data={"account_id": card, "profile_id": str(pid)}).json()["results"][0]
     assert r["new"] == 1 and r["duplicates"] == 2, r
