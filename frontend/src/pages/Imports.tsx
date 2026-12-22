@@ -346,7 +346,10 @@ function History() {
                 <span>· {fmtDate(b.from_date, locale)}{b.to_date && b.to_date !== b.from_date ? ` → ${fmtDate(b.to_date, locale)}` : ''}</span>
                 <span>· {b.entries_new}/{b.entries_total}{b.entries_matched ? ` (${b.entries_matched} ↔)` : ''}</span>
                 {b.balance_ok === true && <Badge color="green">{t('balance_ok')}</Badge>}
-                {b.balance_ok === false && <Badge color="red">{t('balance_ko')}: <Money value={b.computed_balance} /> ≠ <Money value={b.closing_balance} /></Badge>}
+                {b.balance_ok === false && b.period_ok && b.from_date && (
+                  <span title={t('balance_carried_help')}><Badge color="amber">{t('balance_carried', { d: fmtDate(b.from_date, locale) })} <Money value={b.carried_difference} /></Badge></span>
+                )}
+                {b.balance_ok === false && !b.period_ok && <Badge color="red">{t('balance_ko')}: <Money value={b.computed_balance} /> ≠ <Money value={b.closing_balance} /></Badge>}
               </div>
             </button>
             {b.closing_balance && <Money value={b.closing_balance} className="hidden text-xs md:inline" />}

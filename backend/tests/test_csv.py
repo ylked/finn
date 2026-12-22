@@ -270,6 +270,9 @@ def test_balance_carried_forward_gives_the_statement_balances(client, accounts):
     assert r["status"] == "ok" and not r["errors"]
     b = client.get("/api/imports").json()[0]
     assert Decimal(b["opening_balance"]) == Decimal("348.10") and Decimal(b["closing_balance"]) == Decimal("7.00")
+    # the books lack what was owed before it (no earlier statement): its own lines are complete, the
+    # difference comes from before
+    assert b["balance_ok"] is False and b["period_ok"] is True and Decimal(b["carried_difference"]) == Decimal("348.10")
 
 
 def csv_import_report(data: bytes):
