@@ -62,7 +62,7 @@ export function Invoices() {
   const planned = open.filter((i) => i.planned)
   const todo = open.filter((i) => !i.planned || i.planned.late)
   const drafts = all.filter((i) => i.status === 'draft')
-  const paid = all.filter((i) => i.status === 'paid')
+  const paid = all.filter((i) => i.status === 'paid' || i.status === 'carried')  // settled: paid, or carried into a newer bill
   const lists: Record<Tab, Invoice[]> = { todo: [...drafts, ...todo], overdue, planned, draft: drafts, paid, all }
   const items = lists[tab] ?? lists.todo
   const openTotal = open.reduce((s, i) => s + num(i.remaining), 0)

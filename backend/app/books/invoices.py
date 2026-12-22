@@ -14,7 +14,9 @@ A payment is any transaction whose counter side is a payable line carrying the i
 The amount still due is minus the sum of the invoice's lines; the invoice is paid when it reaches 0.
 
 An invoice can also be the bill of a debt already in the books (a credit card statement, a loan
-instalment): its account is then that liability. Nothing new is booked, since the purchases are already
+instalment): its account is then that liability. What a bill leaves unpaid moves into the next one
+("amount of the last bill"): once a newer bill of the same debt exists, an unpaid older one is
+``carried`` (closed, nothing to pay; the newer bill is the one to pay). Nothing new is booked, since the purchases are already
 counted; a payment is the usual transfer to that account, its line on the account tagged with the invoice
 
     credit card account          +paid     invoice_id = the invoice
@@ -192,6 +194,25 @@ def payment_lines(db: Session, inv: Invoice) -> list[JournalLine]:
     ))
 
 
+def carried(db: Session, inv: Invoice) -> bool:
+    """The bill of a debt (a card) followed by a newer bill of it: what was left unpaid moved into that
+    one ("amount of the last bill"), which is the one to pay now."""
+    if inv.direction != "in" or inv.issue_date is None or settled_account(db, inv) is None:
+        return False
+    return db.scalar(select(func.count(Invoice.id)).where(
+        Invoice.ledger_id == inv.ledger_id, Invoice.direction == "in", Invoice.account_id == inv.account_id,
+        Invoice.status != "draft", Invoice.issue_date > inv.issue_date)) > 0
+
+
+def status_of(db: Session, inv: Invoice, rem: Decimal) -> str:
+    """draft (incomplete), paid, carried (into a newer bill of the same debt) or open."""
+    if not is_booked(db, inv):
+        return "draft"
+    if rem <= 0:
+        return "paid"
+    return "carried" if carried(db, inv) else "open"
+
+
 def refresh(db: Session, inv: Invoice, rem: Decimal | None = None) -> str:
     """Recompute the status from the books (the booking may have been deleted, a payment edited...)."""
     db.flush()
@@ -201,6 +222,10 @@ def refresh(db: Session, inv: Invoice, rem: Decimal | None = None) -> str:
         inv.status, inv.paid_date = "draft", None
         return inv.status
     rem = remaining(db, inv) if rem is None else rem
+    if status_of(db, inv, rem) == "carried":
+        inv.status, inv.paid_date = "carried", None
+        inv.planned_date, inv.planned_account_id = None, None  # the newer bill is the one to pay
+        return inv.status
     if rem <= 0:
         inv.status = "paid"
         inv.planned_date, inv.planned_account_id = None, None  # the order went through
@@ -238,6 +263,11 @@ def book(db: Session, ledger: Ledger, inv: Invoice, *, state: str = "confirmed",
     if settled_account(db, inv) is not None:
         _drop_booking(db, inv)
         refresh(db, inv)
+        # a newer bill of the debt carries what the older ones left unpaid
+        for older in db.scalars(select(Invoice).where(
+                Invoice.ledger_id == inv.ledger_id, Invoice.direction == "in", Invoice.account_id == inv.account_id,
+                Invoice.status == "open", Invoice.id != inv.id)):
+            refresh(db, older)
         return None
     if missing(inv, ledger.base_currency):
         return None

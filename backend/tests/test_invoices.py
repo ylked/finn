@@ -349,3 +349,26 @@ def test_planned_payment_late_and_found_later(client, accounts):
     assert inv2["status"] == "open"
     inv2 = client.put(f"/api/invoices/{inv2['id']}/plan", json={"account_id": bank, "date": str(e.booking_date)}).json()
     assert inv2["status"] == "paid" and inv2["planned"] is None
+
+
+def test_unpaid_card_bill_is_carried_into_the_next(client, accounts):
+    """A card bill left unpaid moves into the next one ("amount of the last bill"): once the newer bill
+    is in, the older is carried (nothing to pay on it, not overdue); the newer is the one to pay."""
+    card = accounts["2051"]["id"]
+    feb = client.post("/api/invoices", json={"issuer": "UBS Card Center", "amount": "294.10", "issue_date": "2026-02-11",
+                                             "due_date": "2026-03-05", "account_id": card}).json()
+    assert feb["status"] == "open"
+    mar = client.post("/api/invoices", json={"issuer": "UBS Card Center", "amount": "550.90", "issue_date": "2026-03-11",
+                                             "due_date": "2026-04-02", "account_id": card}).json()
+    assert mar["status"] == "open"
+    feb = client.get(f"/api/invoices/{feb['id']}").json()
+    assert feb["status"] == "carried" and not feb["overdue"]
+    s = client.get("/api/invoices/summary").json()
+    assert s["open_count"] == 1 and Decimal(str(s["open_total"])) == Decimal("550.90")
+    # the newer bill deleted: the older one is to pay again
+    client.delete(f"/api/invoices/{mar['id']}")
+    assert client.get("/api/invoices").json()[0]["status"] == "open"
+    # an ordinary bill (an expense of its own) is never carried
+    client.post("/api/invoices", json={"issuer": "Sunrise", "amount": "50", "issue_date": "2026-01-10", "account_id": accounts["4100"]["id"]})
+    client.post("/api/invoices", json={"issuer": "Sunrise", "amount": "50", "issue_date": "2026-02-10", "account_id": accounts["4100"]["id"]})
+    assert {i["status"] for i in client.get("/api/invoices").json() if i["issuer"] == "Sunrise"} == {"open"}

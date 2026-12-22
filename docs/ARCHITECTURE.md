@@ -135,7 +135,9 @@ change; the bill only leaves the to-do list (not overdue). On import, a line on 
 exactly what is left, within `match_tolerance_days` of the planned date, is its payment even when the
 text names neither the payee nor the reference; planning a bill whose payment is already imported
 links it at once. Once paid, the plan is cleared. When the account's statements pass the planned date
-plus the window without the payment, the plan is *late* (the order failed or changed). "Mark as paid"
+plus the window without the payment, the plan is *late* (the order failed or changed). A card's bill left unpaid is
+*carried* once a newer bill of the same card exists: the bank moved what it left into that one ("amount of
+the last bill"), the one to pay now. "Mark as paid"
 stays for a payment already made: it books it at once, and the statement line reconciles with it.
 
 ## People

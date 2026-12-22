@@ -393,7 +393,7 @@ class Invoice(TimestampMixin, Base):
     documents: Mapped[list[Receipt]] = relationship(order_by="Receipt.id")
 
     __table_args__ = (
-        CheckConstraint("status in ('draft','open','paid')", name="ck_invoice_status"),
+        CheckConstraint("status in ('draft','open','paid','carried')", name="ck_invoice_status"),
         CheckConstraint("direction in ('in','out')", name="ck_invoice_direction"),
         CheckConstraint("direction = 'in' OR party_account_id IS NOT NULL", name="ck_invoice_out_party"),
         CheckConstraint("(planned_date IS NULL OR direction = 'in') AND (planned_account_id IS NULL OR planned_date IS NOT NULL)",

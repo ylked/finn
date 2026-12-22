@@ -30,6 +30,7 @@ export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue'
   if (inv.reading) return <Badge color="violet"><Spinner className="h-3 w-3 text-violet-500" /> {t('status_pending')}</Badge>
   if (inv.status === 'draft') return <Badge color="gray">{t('inv_draft')}</Badge>
   if (inv.status === 'paid') return <Badge color="green"><CheckCircle2 className="h-3 w-3" /> {t('inv_paid')}</Badge>
+  if (inv.status === 'carried') return <Badge color="gray">{t('inv_carried_short')}</Badge>
   if (inv.planned?.late) return <Badge color="amber"><AlertTriangle className="h-3 w-3" /> {t('inv_plan_late')}</Badge>
   if (inv.planned) return <Badge color="gray"><CalendarClock className="h-3 w-3" /> {t('inv_planned')}</Badge>
   if (inv.overdue) return <Badge color="red"><AlertTriangle className="h-3 w-3" /> {t('inv_overdue')}</Badge>
@@ -40,6 +41,7 @@ export function InvoiceStatus({ inv }: { inv: Pick<Invoice, 'status' | 'overdue'
 /** "due in 5 days", "3 days late", "due 30.04.2026" */
 export function dueText(t: ReturnType<typeof useI18n>['t'], locale: string, inv: { status: string; due_date: string | null; days_left?: number | null; paid_date?: string | null; planned?: { date: string } | null }) {
   if (inv.status === 'paid') return inv.paid_date ? t('inv_paid_on', { d: fmtDate(inv.paid_date, locale) }) : t('inv_paid')
+  if (inv.status === 'carried') return t('inv_carried')
   if (inv.planned) return t('inv_planned_on', { d: fmtDate(inv.planned.date, locale) })
   if (!inv.due_date) return t('inv_no_due')
   const d = inv.days_left ?? Math.round((new Date(inv.due_date + 'T00:00').getTime() - new Date(today() + 'T00:00').getTime()) / 86400000)
@@ -408,7 +410,8 @@ export function InvoiceSheet({ id, onClose }: { id: number | null; onClose: () =
                     </div>
                   </div>
                 )}
-                {num(inv.remaining) > 0 && (
+                {inv.status === 'carried' && <p className="text-sm text-slate-500 dark:text-slate-400">{t('inv_carried_help')}</p>}
+                {inv.status === 'open' && num(inv.remaining) > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {!sent && !inv.planned && <button className="btn-secondary flex-1" onClick={() => setPlanning(true)}><CalendarClock className="h-4 w-4" /> {t('inv_plan')}</button>}
                     <button className="btn-secondary flex-1" onClick={() => setLinking(true)}><Link2 className="h-4 w-4" /> {t('inv_link_payment')}</button>
