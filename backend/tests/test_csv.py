@@ -310,3 +310,31 @@ def test_invoice_adds_up_with_lines_known_from_an_earlier_export(client, account
     assert r["new"] == 1 and r["duplicates"] == 2
     b = client.get("/api/imports").json()[0]
     assert Decimal(b["opening_balance"]) == 10 and Decimal(b["closing_balance"]) == Decimal("39.50")
+
+
+def test_reread_with_a_corrected_profile_changes_only_dates(client, accounts):
+    """Imported with the purchase date as the booking date; read again with the bank's booking date
+    ("Ecriture") and the purchase date as value date: dates move, entries stay dated by purchase, and the
+    next export read with the corrected profile is recognised."""
+    import json
+
+    card = accounts["2051"]["id"]
+    wrong = {**CARD_MAP, "date_column": "Date d'achat"}
+    right = {**CARD_MAP, "date_column": "Ecriture", "value_date_column": "Date d'achat"}
+    pid = client.post("/api/csv-profiles", json={"name": "Card", "config": right}).json()["id"]
+    data = b"Card;Date d'achat;Texte;Debit;Credit;Ecriture\n1;31.12.2025;MONTA;5.60;;02.01.2026\n1;03.01.2026;COOP;8.00;;05.01.2026\n"
+    client.post("/api/imports", files={"files": ("t.csv", data)}, data={"account_id": card, "mapping": json.dumps(wrong)})
+    batch = client.get("/api/imports").json()[0]["id"]
+    # a mapping that would change amounts is refused, nothing changes
+    bad = client.post(f"/api/imports/{batch}/reread", json={"mapping": json.dumps({**right, "debit_column": "Credit", "credit_column": "Debit"})})
+    assert bad.status_code == 422
+    r = client.post(f"/api/imports/{batch}/reread", json={"profile_id": pid})
+    assert r.status_code == 200, r.text
+    assert r.json()["redated"] == 2
+    lines = client.get(f"/api/imports/{batch}/entries").json()
+    assert [e["date"] for e in lines["entries"]] == ["2026-01-02", "2026-01-05"] and lines["from_date"] == "2026-01-02"
+    txs = client.get("/api/transactions", params={"account_id": card}).json()["items"]
+    assert sorted(t["date"] for t in txs if t["source"] == "csv") == ["2025-12-31", "2026-01-03"]  # still by purchase
+    later = data + b"1;06.01.2026;MIGROS;12.00;;07.01.2026\n"
+    r = client.post("/api/imports", files={"files": ("t2.csv", later)}, data={"account_id": card, "profile_id": str(pid)}).json()["results"][0]
+    assert r["new"] == 1 and r["duplicates"] == 2, r

@@ -88,6 +88,11 @@ statement lines and entries:
 4. each new line is linked to an existing unreconciled line of the same account and amount close
    in date (a manual entry, or the other half of a transfer), else gets its own entry to classify.
 
+A CSV import read with a wrong mapping (the purchase date as the booking date) is read again from its lines'
+raw rows with the corrected profile (`statement.reread`): only the dates and duplicate keys change, and only
+when every line keeps its amount and text. The database allows those dates to change only in a transaction
+that declares the re-read (migration 0016); account and amount never change.
+
 Statement balances (camt, or a CSV's balance column) are stored per file in the account's natural
 sign (a card's: what is owed). A CSV balance column also shows where a row is missing: each balance
 must follow from the previous one plus the rows between.

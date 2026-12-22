@@ -90,6 +90,21 @@ def preview(content: bytes, m: CsvMapping, limit: int = 15) -> dict:
     return {"header": header, "rows": rows[:limit], "row_count": len(rows)}
 
 
+def header_of(content: bytes, m: CsvMapping) -> list[str]:
+    """The column names of a file as the mapping reads it."""
+    return _rows(decode(content, m.encoding), m)[0]
+
+
+def rebuild(header: list[str], rows: list[list[str]], m: CsvMapping) -> tuple[bytes, CsvMapping]:
+    """A file made of the given header and raw rows (as stored), with the mapping that reads it."""
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=";", lineterminator="\n")
+    w.writerow(header)
+    w.writerows(rows)
+    return out.getvalue().encode(), m.model_copy(update={"delimiter": ";", "encoding": "utf-8", "skip_rows": 0,
+                                                         "has_header": True})
+
+
 def _col(header: list[str], row: list[str], name: str | None) -> str | None:
     if not name:
         return None
