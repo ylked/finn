@@ -144,8 +144,14 @@ def reread(db: Session, ledger: Ledger, batch: ImportBatch, m: CsvMapping) -> in
     db.flush()
     for be, e in zip(lines, rep.entries):
         be.booking_date, be.value_date, be.dedup_key = e.booking_date, e.value_date, e.dedup_key
-    batch.from_date = min(e.booking_date for e in rep.entries)
-    batch.to_date = max(e.booking_date for e in rep.entries)
+    # the file's period: all its rows (those already known from other files are not stored in this import)
+    own = kept_file(ledger.id, batch.file_sha256)
+    rows_all = rep.entries
+    if own is not None:
+        rows_all = csv_import.parse_report(own.read_bytes(), m, batch.account.currency,
+                                           debt=batch.account.type == "liability").entries or rows_all
+    batch.from_date = min(e.booking_date for e in rows_all)
+    batch.to_date = max(e.booking_date for e in rows_all)
     db.flush()
     redate(db, ledger)
     return changed
