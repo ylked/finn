@@ -10,6 +10,7 @@ import { api, download, qs } from '../lib/api'
 import { cls, fmtDate, money, num } from '../lib/format'
 import { useRefreshLedger } from '../lib/hooks'
 import { useI18n } from '../lib/i18n'
+import type { CsvProfile } from '../lib/types'
 import { AccountCard, problems, useChecks } from './Checks'
 
 // ------------------------------------------------------------------ types
@@ -231,7 +232,7 @@ export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose:
   const toast = useToast()
   const q = useQuery({
     queryKey: ['imports', 'entries', id],
-    queryFn: () => api.get<{ filename: string; has_file: boolean; account: string; from_date: string; to_date: string; opening_balance: string | null; closing_balance: string | null; entries: { id: number; date: string; amount: string; description: string; transaction: TxBrief | null }[] }>(`/api/imports/${id}/entries`),
+    queryFn: () => api.get<{ filename: string; kind: string; has_file: boolean; account: string; from_date: string; to_date: string; opening_balance: string | null; closing_balance: string | null; entries: { id: number; date: string; amount: string; description: string; transaction: TxBrief | null }[] }>(`/api/imports/${id}/entries`),
     enabled: !!id,
   })
   const f = q.data
@@ -244,6 +245,7 @@ export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose:
             {f.opening_balance != null && <> · {t('rec_opening')} <Money value={f.opening_balance} /></>}
             {f.closing_balance != null && <> · {t('statement_balance')} <Money value={f.closing_balance} /></>}
           </div>
+          {f.kind === 'csv' && <Reread id={id!} onDone={() => q.refetch()} />}
           {f.has_file
             ? <button className="btn-secondary px-2.5 py-1 text-xs" onClick={() => download(`/api/imports/${id}/file`).catch((e) => toast(String((e as Error).message), 'error'))}><Download className="h-3.5 w-3.5" /> {t('imp_download')}</button>
             : <p className="text-xs text-slate-500 dark:text-slate-400">{t('imp_no_file')}</p>}
@@ -264,6 +266,31 @@ export function FileSheet({ id, onClose, onOpen }: { id: number | null; onClose:
         </div>
       )}
     </Sheet>
+  )
+}
+
+/** Read a CSV import again with a corrected profile (a wrong date column): only dates change. */
+function Reread({ id, onDone }: { id: number; onDone: () => void }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const refresh = useRefreshLedger()
+  const profiles = useQuery({ queryKey: ['csv-profiles'], queryFn: () => api.get<CsvProfile[]>('/api/csv-profiles') })
+  const [profile, setProfile] = useState<number | null>(null)
+  const go = useMutation({
+    mutationFn: () => api.post<{ redated: number }>(`/api/imports/${id}/reread`, { profile_id: profile }),
+    onSuccess: (r) => { toast(t('imp_reread_done', { n: r.redated })); refresh(); onDone() },
+    onError: (e) => toast(String((e as Error).message), 'error'),
+  })
+  if (!profiles.data?.length) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" title={t('imp_reread_help')}>
+      <span className="text-slate-500 dark:text-slate-400">{t('imp_reread')}</span>
+      <select className="input w-auto py-1 text-xs" value={profile ?? ''} onChange={(e) => setProfile(Number(e.target.value) || null)}>
+        <option value="">{t('imp_reread_pick')}</option>
+        {profiles.data.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <button className="btn-secondary px-2.5 py-1 text-xs" disabled={!profile || go.isPending} onClick={() => go.mutate()}>{t('imp_reread_go')}</button>
+    </div>
   )
 }
 

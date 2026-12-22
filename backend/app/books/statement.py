@@ -16,6 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -43,6 +44,9 @@ from ..models import (
 )
 from . import entries
 from .errors import Conflict, NotFound
+
+if TYPE_CHECKING:
+    from ..importers.csv_import import CsvMapping
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +93,62 @@ def keep_file(ledger_id: int, name: str, content: bytes) -> Path | None:
 def kept_file(ledger_id: int, file_hash: str) -> Path | None:
     d = Path(get_settings().upload_dir) / str(ledger_id) / "imports"
     return next(iter(sorted(d.glob(file_hash.split(":")[0] + ".*"))), None) if d.is_dir() else None
+
+
+def reread(db: Session, ledger: Ledger, batch: ImportBatch, m: CsvMapping) -> int:
+    """Read the lines of a CSV import again with a corrected mapping (a wrong date column...). Only
+    what a mapping decides without changing the books may change: the booking and value dates and
+    the duplicate key. Every line must keep its amount and text, else nothing changes. The rows come
+    from what each line keeps (its raw row), under the header of the file, or for a file imported
+    before files were kept, of another file of the account with as many columns. Entries are
+    re-dated after (``redate``). Returns the number of lines whose dates changed."""
+    from ..importers import csv_import
+
+    if batch.ledger_id != ledger.id:
+        raise NotFound("Import not found")
+    if batch.kind != "csv":
+        raise AccountingError("Only CSV imports are read with a mapping")
+    lines = list(db.scalars(select(BankEntry).where(BankEntry.batch_id == batch.id).order_by(BankEntry.id)))
+    if not lines:
+        return 0
+    rows = [list(be.raw["row"]) for be in lines]
+    width = max(len(r) for r in rows)
+    header = None
+    for b in [batch, *db.scalars(select(ImportBatch).where(ImportBatch.account_id == batch.account_id,
+                                                             ImportBatch.kind == "csv", ImportBatch.id != batch.id))]:
+        p = kept_file(ledger.id, b.file_sha256)
+        if p is not None:
+            h = csv_import.header_of(p.read_bytes(), m)
+            if len(h) == width:
+                header = h
+                break
+    if header is None:
+        raise AccountingError("No kept file of this account has the columns of these lines")
+    content, mm = csv_import.rebuild(header, rows, m)
+    rep = csv_import.parse_report(content, mm, batch.account.currency, debt=batch.account.type == "liability")
+    if rep.errors or len(rep.entries) != len(lines):
+        raise AccountingError("This mapping does not read these lines: " + "; ".join(rep.errors[:3]))
+    for be, e in zip(lines, rep.entries):
+        if e.amount != be.amount or e.description != be.description:
+            raise AccountingError(f"This mapping changes a line ({be.booking_date} {be.amount} {be.description[:40]}): "
+                                  "only dates may change")
+    taken = set(db.scalars(select(BankEntry.dedup_key).where(BankEntry.account_id == batch.account_id,
+                                                             BankEntry.batch_id != batch.id)))
+    if any(e.dedup_key in taken for e in rep.entries):
+        raise AccountingError("Read this way, a line would be the same as one of another import")
+    changed = sum(1 for be, e in zip(lines, rep.entries) if (be.booking_date, be.value_date) != (e.booking_date, e.value_date))
+    # the database lets the dates of imported lines change only in a declared re-read (migration 0016)
+    db.execute(text("SET LOCAL finn.reread = 'on'"))
+    for be in lines:  # free the keys first: a line may take the key another one had
+        be.dedup_key = f"reread:{be.id}"
+    db.flush()
+    for be, e in zip(lines, rep.entries):
+        be.booking_date, be.value_date, be.dedup_key = e.booking_date, e.value_date, e.dedup_key
+    batch.from_date = min(e.booking_date for e in rep.entries)
+    batch.to_date = max(e.booking_date for e in rep.entries)
+    db.flush()
+    redate(db, ledger)
+    return changed
 
 
 # ----------------------------------------------------------------------------- dates

@@ -6,7 +6,7 @@ import zipfile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -315,6 +315,22 @@ def account_reconciliation(account_id: int, c: Ctx = Depends(ctx), db: Session =
         "difference": rec["ledger_balance"] - moving - last.closing_balance,
         "unbacked": unbacked,
     }
+
+
+class RereadIn(BaseModel):
+    profile_id: int | None = None
+    mapping: str | None = None
+
+
+@router.post("/imports/{batch_id}/reread")
+def reread_batch(batch_id: int, body: RereadIn, c: Ctx = Depends(writer), db: Session = Depends(get_db)):
+    """Read a CSV import's lines again with a corrected profile: only their dates (and keys) change."""
+    b = db.get(ImportBatch, batch_id)
+    if b is None or b.ledger_id != c.ledger.id:
+        raise NotFound("Import not found")
+    n = statement.reread(db, c.ledger, b, _mapping(db, c, body.profile_id, body.mapping))
+    db.commit()
+    return {"redated": n}
 
 
 @router.delete("/imports/{batch_id}")
