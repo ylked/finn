@@ -213,6 +213,9 @@ class BatchOut(ORM):
     computed_balance: Decimal | None = None
     ledger_balance: Decimal | None = None
     balance_ok: bool | None = None
+    # the statement's own period: its lines add up to closing - opening; the difference already there before it
+    period_ok: bool | None = None
+    carried_difference: Decimal | None = None
 
 
 class CsvProfileIn(BaseModel):

@@ -1,3 +1,4 @@
+import datetime as dt
 import io
 import json
 import logging
@@ -264,6 +265,11 @@ def list_batches(account_id: int | None = None, c: Ctx = Depends(ctx), db: Sessi
             o.computed_balance = rec["statement_balance"]
             o.ledger_balance = rec["ledger_balance"]
             o.balance_ok = rec["statement_balance"] == b.closing_balance
+            if b.opening_balance is not None and b.from_date and not o.balance_ok:
+                # a difference from before the statement makes every later one differ too: tell them apart
+                before = reconciliation(db, b.account, b.from_date - dt.timedelta(days=1))["statement_balance"]
+                o.period_ok = rec["statement_balance"] - before == b.closing_balance - b.opening_balance
+                o.carried_difference = b.opening_balance - before
         out.append(o)
     return out
 

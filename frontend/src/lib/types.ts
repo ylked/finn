@@ -183,6 +183,8 @@ export interface Batch {
   computed_balance: string | null
   ledger_balance: string | null
   balance_ok: boolean | null
+  period_ok?: boolean | null
+  carried_difference?: string | null
 }
 
 export interface Rule {
