@@ -1,5 +1,7 @@
-import { Bot, FileUp, Landmark, PieChart, Receipt, Scale, Sparkles, Users, type LucideIcon } from 'lucide-react'
+import { Bot, FileUp, Github, Landmark, PieChart, Receipt, Scale, Sparkles, Users, type LucideIcon } from 'lucide-react'
 import { useI18n, type Key } from '../lib/i18n'
+
+const REPO = 'https://github.com/ylked/finn'
 
 const FEATURES: [LucideIcon, Key, Key][] = [
   [FileUp, 'wl_imports', 'wl_imports_d'],
@@ -21,7 +23,11 @@ export function Welcome() {
   )
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="pt-safe mx-auto flex max-w-5xl justify-end px-4 py-4">
+      <header className="pt-safe mx-auto flex max-w-5xl justify-end gap-1 px-4 py-4">
+        <a className="btn-ghost" href={REPO} target="_blank" rel="noreferrer">
+          <Github className="h-4 w-4" aria-hidden />
+          GitHub
+        </a>
         <button className="btn-ghost" onClick={() => setLocale(locale === 'fr' ? 'en' : 'fr')}>
           {locale === 'fr' ? 'English' : 'Français'}
         </button>
@@ -49,6 +55,11 @@ export function Welcome() {
         <p className="mt-12 flex items-center justify-center gap-2 text-center text-sm text-slate-500">
           <Landmark className="h-4 w-4" aria-hidden />
           {t('wl_private')}
+        </p>
+        <p className="mt-2 text-center text-sm text-slate-500">
+          <a className="underline hover:text-brand-700 dark:hover:text-brand-400" href={REPO} target="_blank" rel="noreferrer">
+            {t('wl_source')}
+          </a>
         </p>
       </main>
     </div>
