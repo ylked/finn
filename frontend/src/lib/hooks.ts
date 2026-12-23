@@ -4,7 +4,7 @@ import { api } from './api'
 import type { Account, Me } from './types'
 
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/me'), staleTime: 60_000 })
+  return useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/me', { anonymous: true }), staleTime: 60_000 })
 }
 
 export function useAccounts() {

@@ -13,7 +13,8 @@ function ledgerHeader(): Record<string, string> {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** `anonymous`: a 401 is an answer (not logged in), not a reason to send the browser to the login. */
+async function request<T>(method: string, url: string, body?: unknown, { anonymous = false } = {}): Promise<T> {
   const isForm = body instanceof FormData
   const res = await fetch(url, {
     method,
@@ -25,7 +26,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   })
-  if (res.status === 401) {
+  if (res.status === 401 && !anonymous) {
     window.location.href = '/api/auth/login'
     throw new ApiError(401, 'Not authenticated')
   }
@@ -44,7 +45,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 }
 
 export const api = {
-  get: <T>(url: string) => request<T>('GET', url),
+  get: <T>(url: string, opts?: { anonymous?: boolean }) => request<T>('GET', url, undefined, opts),
   post: <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
