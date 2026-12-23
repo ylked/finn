@@ -37,7 +37,8 @@ export function Welcome() {
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(([Icon, title, text]) => (
-            <div key={title} className="card p-5">
+            // an odd one out on the last row spans it
+            <div key={title} className="card p-5 sm:last:col-span-2 lg:last:col-span-3">
               <Icon className="mb-3 h-6 w-6 text-brand-700 dark:text-brand-400" aria-hidden />
               <h2 className="font-semibold">{t(title)}</h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t(text)}</p>
