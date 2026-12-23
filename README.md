@@ -113,6 +113,15 @@ answer has a `message` to show and a `url` to open. In Shortcuts: a share-sheet 
 PDFs and images, then "Get Contents of URL" with method POST, the `Authorization` header, and
 request body "Form" with a field `file` (type File) set to the Shortcut Input.
 
+### Monitoring (Uptime Kuma)
+
+`GET` (or `HEAD`) `/api/health` needs no login and shows nothing private. It answers 200
+`{"status": "ok", "checks": {...}}` when the database answers, its schema matches the code and the
+uploads folder is writable; otherwise 503 with the failing check named (`"database": "unreachable"`,
+`"schema": "outdated"`, `"uploads": "not writable"`). In Uptime Kuma: an "HTTP(s)" monitor on
+`https://<your host>/api/health` (accepted status codes 200-299) is enough; "HTTP(s) - Json Query"
+with `status` = `ok` works too. Docker's own HEALTHCHECK calls the same route.
+
 ### Local development
 
 ```bash
