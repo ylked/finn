@@ -4,7 +4,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, history
@@ -13,12 +12,12 @@ from .books.quick import QuickError
 from .budgets.service import BudgetError
 from .books.errors import Conflict, NotFound
 from .config import get_settings
-from .db import engine
 from .mcp_server import MCPHost
 from .routers import (
     accounts,
     budgets,
     contacts,
+    health,
     imports,
     inbox,
     quick,
@@ -92,7 +91,7 @@ api.add_middleware(
     https_only=settings.secure_cookies,
 )
 
-for r in (auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
+for r in (health.router, auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
           reports.router, insights.router, invoices.router, tokens.router, inbox.router, quick.router, reconcile.router,
           openitems.router, contacts.router, share.router, budgets.router):
     api.include_router(r)
@@ -124,13 +123,6 @@ def _not_found(request: Request, exc: Exception):
 @api.exception_handler(AccountingError)
 def _accounting(request: Request, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=422)
-
-
-@api.get("/api/health")
-def health():
-    with engine.connect() as conn:
-        conn.execute(text("select 1"))
-    return {"status": "ok"}
 
 
 # ---------------------------------------------------------------- SPA
