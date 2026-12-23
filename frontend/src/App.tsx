@@ -21,6 +21,8 @@ import { Invoices } from './pages/Invoices'
 import { OpenItemsPage } from './pages/OpenItems'
 import { MerchantPage, Merchants } from './pages/MerchantPage'
 import { SettingsPage } from './pages/Settings'
+import { Welcome } from './pages/Welcome'
+import { ApiError } from './lib/api'
 
 export function App() {
   const me = useMe()
@@ -36,6 +38,7 @@ export function App() {
         <Spinner className="h-8 w-8" />
       </div>
     )
+  if (me.error instanceof ApiError && me.error.status === 401) return <Welcome />
   if (me.isError)
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
