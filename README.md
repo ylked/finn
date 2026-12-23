@@ -232,3 +232,7 @@ line whose transaction was removed, so nothing silently disappears.
 docker compose exec db pg_dump -U finn finn | gzip > finn-$(date +%F).sql.gz
 docker run --rm -v finn_uploads:/u -v "$PWD":/b alpine tar czf /b/uploads-$(date +%F).tgz -C /u .
 ```
+
+## License
+
+[MIT](LICENSE)
