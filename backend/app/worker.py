@@ -1,6 +1,6 @@
 """Background worker for AI jobs.
 
-State lives in the database (transactions.ai_status / receipts.status), so jobs survive
+State lives in the database (transactions.ai_status / receipts.status / inbound_emails.status), so jobs survive
 restarts. Rows are claimed with SELECT ... FOR UPDATE SKIP LOCKED, which makes it safe to
 run several app replicas.
 """
@@ -20,7 +20,7 @@ from .ai.client import AIError
 from .ai.receipts import extract, extract_invoice, try_match
 from .config import get_settings
 from .db import SessionLocal
-from .models import Receipt, Transaction
+from .models import InboundEmail, Receipt, Transaction
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -133,6 +133,31 @@ def _receipt_one(rid: int) -> None:
         db.commit()
 
 
+def _mail_one(mail_id: int) -> None:
+    from .books.card_mail import process
+
+    with SessionLocal() as db:
+        history.act(db, "import")
+        m = db.scalar(select(InboundEmail).where(InboundEmail.id == mail_id, InboundEmail.status == "pending")
+                      .with_for_update(skip_locked=True))
+        if m is None:
+            return
+        try:
+            process(db, m)
+            m.attempts += 1
+            db.commit()
+        except Exception as e:  # Resend or the AI out of reach, an unreadable text, a closed period...
+            log.warning("e-mail %s could not be booked: %s", mail_id, e)
+            db.rollback()
+            m = db.get(InboundEmail, mail_id)
+            m.attempts += 1
+            m.error = str(e)[:2000]
+            if m.attempts >= MAX_ATTEMPTS:
+                m.status = "failed"
+            db.commit()
+    worker.wake()  # the new entry may wait for the AI to classify it
+
+
 def _read_invoice(db, r: Receipt) -> None:
     """An invoice document: fill the invoice from it and book the debt."""
     from .books.invoices import apply_extraction
@@ -190,11 +215,19 @@ class Worker:
                         .order_by(Receipt.id)
                         .limit(10)
                     ).all()
+                    mail_ids = db.scalars(
+                        select(InboundEmail.id)
+                        .where(InboundEmail.status == "pending",
+                               or_(InboundEmail.attempts == 0, InboundEmail.updated_at < retry_before))
+                        .order_by(InboundEmail.id)
+                        .limit(10)
+                    ).all()
                 futures = [self._pool.submit(_classify_one, i) for i in tx_ids]
                 futures += [self._pool.submit(_receipt_one, i) for i in r_ids]
+                futures += [self._pool.submit(_mail_one, i) for i in mail_ids]
                 for f in futures:
                     f.result()
-                if len(tx_ids) == 50 or len(r_ids) == 10:
+                if len(tx_ids) == 50 or 10 in (len(r_ids), len(mail_ids)):
                     continue  # more work is waiting
             except Exception:
                 log.exception("worker loop error")

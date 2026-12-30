@@ -113,6 +113,19 @@ answer has a `message` to show and a `url` to open. In Shortcuts: a share-sheet 
 PDFs and images, then "Get Contents of URL" with method POST, the `Authorization` header, and
 request body "Form" with a field `file` (type File) set to the Shortcut Input.
 
+### Card payments by e-mail (Resend)
+
+If your bank e-mails you each card payment, Finn can enter them. [Resend](https://resend.com) receives the
+e-mails, so Finn never sees your mailbox:
+
+1. Set `RESEND_API_KEY` (a "Full access" key) and restart.
+2. In Resend, *Webhooks → Add Webhook*: `https://<your host>/api/webhooks/resend`, event `email.received`.
+3. In Finn's Settings, enter the address given to the bank (a Resend address, or an alias forwarding to it) and
+   the card's account.
+
+The text model reads each e-mail; the entry is left for review, and its statement line links to it later. An
+e-mail with only a foreign amount makes no entry: what the card is charged comes with the statement.
+
 ### Monitoring (Uptime Kuma)
 
 `GET` (or `HEAD`) `/api/health` needs no login and shows nothing private. It answers 200

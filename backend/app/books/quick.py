@@ -8,7 +8,7 @@ classified the way imports are, so that typing a category is never required:
 3. the account this merchant's (or this text's) last entries went to (to review);
 4. else the AI, the entry waiting on the suspense account meanwhile.
 
-The app's quick form and the Siri / Shortcuts endpoint both go through ``add``. When the statement
+The app's quick form, the Siri / Shortcuts endpoint and card e-mails all go through ``add``. When the statement
 arrives, the import links its line to this entry (same account and amount, close in date).
 """
 
@@ -118,7 +118,7 @@ def guess(db: Session, ledger: Ledger, text: str, *, income: bool = False) -> tu
 
 def add(db: Session, ledger: Ledger, *, text: str, amount: Decimal | None = None, date: dt.date | None = None,
         account_id: int | None = None, account_code: str | None = None, category_id: int | None = None,
-        income: bool = False, user_id: int | None = None) -> tuple[Transaction, str]:
+        income: bool = False, user_id: int | None = None, actor: str = "user") -> tuple[Transaction, str]:
     """A new entry from a quick input. Returns it and how it was classified:
     ``chosen``, ``rule``, ``history`` or ``ai`` (waiting on the suspense account)."""
     from ..ai.classify import apply_rules
@@ -146,7 +146,7 @@ def add(db: Session, ledger: Ledger, *, text: str, amount: Decimal | None = None
     if found is not None:
         acc, name = found
         entries.classify(db, tx, acc, state="auto", reason=f"Comme les dernières fois / as last time: {name}",
-                         confidence=None, actor="user")
+                         confidence=None, actor=actor)
         return tx, "history"
     tx.ai_status = "pending" if get_setting(ledger, "auto_classify", True) else "none"
     return tx, "ai"

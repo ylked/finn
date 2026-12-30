@@ -15,6 +15,7 @@ app/books/                                        ← the ONLY code that changes
     statement.py   book a statement line · link · unlink · merge transfer halves · delete an import
     documents.py   attach · detach · delete a document (and the entry it alone created)
     quick.py       quick entries: "12.50 Migros" → default account, category from rules / history / AI
+    card_mail.py   card payments announced by e-mail (Resend webhook) → quick entries
     invoices.py    bills to pay and invoices sent: booking · payments · numbering · QR-bill data
     openitems.py   who owes what: match lines that settle each other · open items · suggestions
     qrbill.py      Swiss QR-bill: references (QRR / SCOR), payload, QR code (pure, no database)
@@ -105,6 +106,17 @@ dictated to Siri (`POST /api/inbox/expense` with a personal access token; dictat
 unless another is given. Classified as imports are, so a category is never required: the one chosen
 (confirmed), else a rule, else where the merchant's last entries went (to review), else the AI (on
 suspense meanwhile). When the statement arrives, its line links to the entry like any manual one.
+
+## Card payments by e-mail
+
+`books/card_mail.py`: Resend receives the bank's notification and calls `POST /api/webhooks/resend`, trusted by
+its signature (`resend.py`; the signing secret is looked up with the API key). The webhook only stores the
+e-mail as pending in `inbound_emails`, once per Resend id; the worker fetches its text, the text model reads it
+(`ai/card_mail.py`) and it is booked as a quick entry on the ledger's card (setting `card_mail`).
+
+The address is what routes and authorises an e-mail, as an alias service rewrites the bank's sender; so an
+e-mail can do no more than add an entry to review. An amount that is not written in the e-mail is refused, a
+foreign amount is not converted, and a payment already entered by hand or imported is linked, not repeated.
 
 ## Open items and invoices
 

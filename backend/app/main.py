@@ -13,6 +13,7 @@ from .budgets.service import BudgetError
 from .books.errors import Conflict, NotFound
 from .config import get_settings
 from .mcp_server import MCPHost
+from .resend import WEBHOOK_PATH
 from .routers import (
     accounts,
     budgets,
@@ -23,6 +24,7 @@ from .routers import (
     quick,
     insights,
     invoices,
+    mail,
     merchants,
     openitems,
     receipts,
@@ -69,6 +71,8 @@ async def csrf_and_headers(request: Request, call_next):
         and not request.url.path.startswith("/api/auth/")
         and request.method in ("POST", "PUT", "PATCH", "DELETE")
         and request.headers.get("x-finn") != "1"
+        # Resend signs its calls (see routers/mail.py)
+        and request.url.path != WEBHOOK_PATH
         # token clients (Apple Shortcuts...): a bearer token is never sent by a browser on its own
         and not (request.url.path in ("/api/inbox", "/api/inbox/expense") and request.headers.get("authorization", "").lower().startswith("bearer "))
     ):
@@ -92,7 +96,7 @@ api.add_middleware(
 )
 
 for r in (health.router, auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
-          reports.router, insights.router, invoices.router, tokens.router, inbox.router, quick.router, reconcile.router,
+          reports.router, insights.router, invoices.router, tokens.router, inbox.router, mail.router, quick.router, reconcile.router,
           openitems.router, contacts.router, share.router, budgets.router):
     api.include_router(r)
 

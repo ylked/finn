@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     smtp_from: str = ""  # "Name <address>"; defaults to the user
     smtp_security: str = "starttls"  # starttls | ssl | none
 
+    # e-mail reception (card payment notifications) through Resend; empty = off. Needs a full-access key
+    resend_api_key: str = ""
+
     # AI (OpenAI-compatible)
     ai_base_url: str = ""
     ai_api_key: str = ""

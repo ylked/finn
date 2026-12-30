@@ -89,6 +89,13 @@ def patch_ledger(body: LedgerSettingsIn, c: Ctx = Depends(writer), db: Session =
                 payment_account(db, c.ledger, int(body.settings["quick_account_id"]))  # refused if not one
             except (TypeError, ValueError) as e:
                 raise HTTPException(422, f"Default payment account: {e}") from e
+        if "card_mail" in body.settings:
+            from ..books import card_mail
+
+            try:
+                body.settings["card_mail"] = card_mail.validate_settings(db, c.ledger, body.settings["card_mail"])
+            except ValueError as e:
+                raise HTTPException(422, f"E-mails: {e}") from e
         before = get_setting(c.ledger, "bank_date")
         c.ledger.settings = {**(c.ledger.settings or {}), **body.settings}
         if get_setting(c.ledger, "bank_date") != before:

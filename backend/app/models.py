@@ -349,6 +349,28 @@ class Receipt(TimestampMixin, Base):
     )
 
 
+class InboundEmail(TimestampMixin, Base):
+    """An e-mail announcing a card payment (see books/card_mail.py)."""
+
+    __tablename__ = "inbound_emails"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
+    provider_id: Mapped[str] = mapped_column(String(100), unique=True)  # Resend's id: announced twice, stored once
+    sender: Mapped[str] = mapped_column(String(320))
+    subject: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str | None] = mapped_column(Text)  # fetched by the worker
+    # pending | booked | ignored (not a payment, or not bookable: see error) | failed
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    extracted: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"), index=True)
+
+    __table_args__ = (
+        CheckConstraint("status in ('pending','booked','ignored','failed')", name="ck_inbound_email_status"),
+    )
+
+
 class Invoice(TimestampMixin, Base):
     """A bill to pay (``in``) or one sent to a client (``out``). Once complete it is booked
     (``transaction``) on its issue date: expense / payable, or client's account / income; payments
