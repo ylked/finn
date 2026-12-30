@@ -155,7 +155,7 @@ class Transaction(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(String(500), default="")
     counterparty: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
-    # bank | csv | manual | receipt | opening
+    # bank | csv | feed (read online, no statement yet: see books/feeds.py) | manual | receipt | opening | invoice
     source: Mapped[str] = mapped_column(String(16), default="manual")
     # classification state: unclassified (on suspense account) | auto (AI/rule, to review) | confirmed
     state: Mapped[str] = mapped_column(String(16), default="confirmed", index=True)
@@ -180,7 +180,7 @@ class Transaction(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("state in ('unclassified','auto','confirmed')", name="ck_tx_state"),
-        CheckConstraint("source in ('bank','csv','manual','receipt','opening','invoice')", name="ck_tx_source"),
+        CheckConstraint("source in ('bank','csv','feed','manual','receipt','opening','invoice')", name="ck_tx_source"),
         CheckConstraint("ai_status in ('none','pending','done','failed','skipped')", name="ck_tx_ai_status"),
         Index("ix_tx_ledger_date", "ledger_id", "date"),
     )
@@ -346,6 +346,57 @@ class Receipt(TimestampMixin, Base):
             "status in ('pending','unmatched','matched','failed','manual')", name="ck_receipt_status"
         ),
         CheckConstraint("kind in ('receipt','invoice','payment','other')", name="ck_receipt_kind"),
+    )
+
+
+class Feed(TimestampMixin, Base):
+    """A connection of an online service (app/integrations) read regularly for one account (books/feeds.py)."""
+
+    __tablename__ = "feeds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ledger_id: Mapped[int] = mapped_column(ForeignKey("ledgers.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))
+    secret: Mapped[str] = mapped_column(Text)  # encrypted (vault.py)
+    remote_id: Mapped[str] = mapped_column(String(200))
+    remote_name: Mapped[str] = mapped_column(String(200))
+    remote_accounts: Mapped[list] = mapped_column(JSON, default=list)  # [{"iban", "name"}]: should be one
+    start_date: Mapped[dt.date] = mapped_column(Date)  # nothing earlier is entered on an account without statements
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    every_hours: Mapped[int] = mapped_column(Integer, default=12, server_default="12")
+    next_sync_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+    last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))  # the last that worked
+    as_of: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))  # when the service read the bank
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    account: Mapped[Account] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("ledger_id", "kind", "remote_id", name="uq_feed_remote"),
+        CheckConstraint("every_hours in (12, 24)", name="ck_feed_every_hours"),
+    )
+
+
+class FeedItem(Base):
+    """A transaction a feed listed, and the entry that stands for it."""
+
+    __tablename__ = "feed_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feed_id: Mapped[int] = mapped_column(ForeignKey("feeds.id", ondelete="CASCADE"))
+    date: Mapped[dt.date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(Money)  # signed: + money in, - money out
+    currency: Mapped[str] = mapped_column(String(3))
+    label: Mapped[str] = mapped_column(String(500))
+    # booked (an entry was made) | linked (to one already typed) | statement (already imported) | skipped (see note)
+    status: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(32))  # currency | closed | not_on_statement | before_start
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"), index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_feed_items_feed_date", "feed_id", "date"),
+        CheckConstraint("status in ('booked','linked','statement','skipped')", name="ck_feed_item_status"),
     )
 
 

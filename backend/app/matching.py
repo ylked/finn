@@ -38,12 +38,15 @@ def find_line_match(
     date: dt.date,
     text: str,
     tolerance_days: int,
+    exclude: set[int] = frozenset(),
+    until: dt.date | None = None,
 ) -> JournalLine | None:
     """Find an unreconciled line on ``account_id`` with the same signed amount, close in date.
 
     Used when importing a statement entry: a manually entered expense (or the other side of a
     transfer / credit card payment already booked from another statement) gets reconciled
-    instead of creating a duplicate transaction.
+    instead of creating a duplicate transaction. ``exclude``: entries that stand for something else;
+    ``until``: the latest date possible, when it is known better than by the tolerance.
     """
     cands = db.scalars(
         select(JournalLine)
@@ -55,8 +58,9 @@ def find_line_match(
             JournalLine.bank_entry_id.is_(None),
             JournalLine.amount == amount,
             Transaction.source != "opening",
+            Transaction.id.not_in(exclude),
             Transaction.date >= date - dt.timedelta(days=tolerance_days),
-            Transaction.date <= date + dt.timedelta(days=tolerance_days),
+            Transaction.date <= (until or date + dt.timedelta(days=tolerance_days)),
         )
     ).all()
     if not cands:

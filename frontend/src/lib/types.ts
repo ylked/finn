@@ -60,7 +60,7 @@ export interface Transaction {
   description: string
   counterparty: string | null
   notes: string | null
-  source: 'bank' | 'csv' | 'manual' | 'receipt' | 'opening' | 'invoice'
+  source: 'bank' | 'csv' | 'feed' | 'manual' | 'receipt' | 'opening' | 'invoice'
   state: TxState
   ai_status: string
   ai_confidence: number | null

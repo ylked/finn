@@ -110,6 +110,7 @@ export function Transactions() {
           options={[
             { value: '', label: t('origin_all') },
             { value: 'imported', label: t('origin_imported') },
+            { value: 'feed', label: t('origin_feed') },
             { value: 'manual', label: t('origin_manual') },
             { value: 'receipt', label: t('origin_receipt') },
             { value: 'invoice', label: t('origin_invoice') },

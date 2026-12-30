@@ -15,6 +15,7 @@ app/books/                                        ← the ONLY code that changes
     statement.py   book a statement line · link · unlink · merge transfer halves · delete an import
     documents.py   attach · detach · delete a document (and the entry it alone created)
     quick.py       quick entries: "12.50 Migros" → default account, category from rules / history / AI
+    feeds.py       bank feeds: transactions read online → provisional entries the statement takes over
     card_mail.py   card payments announced by e-mail (Resend webhook) → quick entries
     invoices.py    bills to pay and invoices sent: booking · payments · numbering · QR-bill data
     openitems.py   who owes what: match lines that settle each other · open items · suggestions
@@ -106,6 +107,23 @@ dictated to Siri (`POST /api/inbox/expense` with a personal access token; dictat
 unless another is given. Classified as imports are, so a category is never required: the one chosen
 (confirmed), else a rule, else where the merchant's last entries went (to review), else the AI (on
 suspense meanwhile). When the statement arrives, its line links to the entry like any manual one.
+
+## Bank feeds
+
+`app/integrations/` holds one module per online service: a subclass of `Integration` that lists the connections
+a key opens and their booked transactions, and nothing else (read-only). `books/feeds.py` does the rest, the same
+for all. A `Feed` links a connection to an account; the worker reads it when `next_sync_at` is due (every 12 or 24
+hours, an hour after a failure). Its key is stored encrypted (`vault.py`, from SECRET_KEY).
+
+A feed never replaces a statement. A transaction no statement has yet becomes an entry of source `feed`,
+classified like a quick entry, or is linked to one already typed. On import, the line of the same account, booking
+date and amount takes that entry over (`take_over`): source, date and text become the statement's, the
+classification stays. Where statements already reach, nothing is entered.
+
+Services may give no transaction ids, so equal ones (day, amount, currency) are counted against the stored
+`feed_items`; one row per transaction also keeps deleted entries from coming back.
+
+To add a service: a module in `app/integrations/` and its line in `INTEGRATIONS`. Settings shows it by itself.
 
 ## Card payments by e-mail
 

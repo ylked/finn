@@ -14,6 +14,7 @@ dependencies = [
   "pydantic-settings>=2.6",
   "authlib>=1.3",
   "httpx>=0.27",
+  "cryptography>=43",
   "itsdangerous>=2.2",
   "lxml>=5.3",
   "openai>=1.55",

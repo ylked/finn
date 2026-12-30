@@ -3,6 +3,7 @@ import { KeyRound, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AccountPicker } from '../components/AccountPicker'
 import { CardMailCard } from '../components/CardMail'
+import { FeedsCard } from '../components/Feeds'
 import { CopyButton } from '../components/Copy'
 import { Field, PageTitle, Segmented, useToast } from '../components/ui'
 import { api } from '../lib/api'
@@ -77,6 +78,8 @@ export function SettingsPage() {
             onChange={(id) => { patch.mutate({ settings: { quick_account_id: id } }); qc.invalidateQueries({ queryKey: ['quick'] }) }} />
         </Field>
       </div>
+
+      <FeedsCard />
 
       <CardMailCard />
 

@@ -113,6 +113,13 @@ answer has a `message` to show and a `url` to open. In Shortcuts: a share-sheet 
 PDFs and images, then "Get Contents of URL" with method POST, the `Authorization` header, and
 request body "Form" with a field `file` (type File) set to the Shortcut Input.
 
+### Bank feeds (Magic Heidi)
+
+Between two statements, Finn can read your bank's transactions online once or twice a day and enter them;
+the statement then takes these entries over. In Settings → Bank connections, enter the service's API key and link
+the connection to an account. Available: [Magic Heidi](https://magicheidi.ch), which reads Swiss banks (SIX bLink,
+EBICS). Finn only reads. Keep one account per connection: the service does not say which one a transaction is on.
+
 ### Card payments by e-mail (Resend)
 
 If your bank e-mails you each card payment, Finn can enter them. [Resend](https://resend.com) receives the

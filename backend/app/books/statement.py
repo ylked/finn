@@ -222,20 +222,21 @@ def book_line(db: Session, ledger: Ledger, be: BankEntry, user_id: int | None, *
     """Book a statement line: link it to an existing unreconciled line (same account and amount, close
     in date) or give it its own entry to classify. Returns (how, entry)."""
     from ..merchants import Matcher
+    from . import feeds
 
     if holder(db, be) is not None:
         raise Conflict("Statement line already booked")
     account = db.get(Account, be.account_id)
+    if allow_match:
+        line = feeds.provisional_line(db, be)
+        if line is not None:
+            return "matched", _back(db, ledger, be, line, matcher)
     if allow_match and get_setting(ledger, "auto_match", True):
         tol = int(get_setting(ledger, "match_tolerance_days", 7))
         line = find_line_match(db, ledger.id, account.id, be.amount, entry_date(ledger, be),
                                f"{be.counterparty or ''} {be.description}", tol)
         if line is not None:
-            mark(db, line.transaction, "import", f"Rapprochée à l'import / reconciled on import ({be.batch.filename})")
-            _attach(line, be)
-            if line.transaction.merchant_id is None:
-                (matcher or Matcher(db, ledger)).detect(line.transaction, guess=False)
-            return "matched", line.transaction
+            return "matched", _back(db, ledger, be, line, matcher)
 
     suspense = suspense_account(db, ledger.id)
     tx = create_transaction(
@@ -249,7 +250,7 @@ def book_line(db: Session, ledger: Ledger, be: BankEntry, user_id: int | None, *
     if allow_match and get_setting(ledger, "auto_match", True):
         from .invoices import link_payment, match_entry
 
-        inv = match_entry(db, ledger, tx, be)
+        inv = match_entry(db, ledger, tx, holder(db, be), be)
         if inv is not None:
             db.refresh(tx, ["lines"])
             link_payment(db, ledger, inv, tx)
@@ -265,6 +266,21 @@ def book_line(db: Session, ledger: Ledger, be: BankEntry, user_id: int | None, *
     # when the AI will look at it, let it name unknown merchants instead of guessing from the text now
     matcher.detect(tx, guess=not (tx.ai_status == "pending" and get_settings().ai_enabled))
     return "new", tx
+
+
+def _back(db: Session, ledger: Ledger, be: BankEntry, line: JournalLine, matcher) -> Transaction:
+    """Import: the statement line backs an existing line, and takes over an entry a feed made."""
+    from ..merchants import Matcher
+    from . import feeds
+
+    tx = line.transaction
+    mark(db, tx, "import", f"Rapprochée à l'import / reconciled on import ({be.batch.filename})")
+    _attach(line, be)
+    if tx.source == "feed":
+        feeds.take_over(db, ledger, tx, be)
+    if tx.merchant_id is None:
+        (matcher or Matcher(db, ledger)).detect(tx, guess=False)
+    return tx
 
 
 def link(db: Session, ledger: Ledger, be: BankEntry, ln: JournalLine) -> Transaction:

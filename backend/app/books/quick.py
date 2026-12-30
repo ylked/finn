@@ -121,8 +121,6 @@ def add(db: Session, ledger: Ledger, *, text: str, amount: Decimal | None = None
         income: bool = False, user_id: int | None = None, actor: str = "user") -> tuple[Transaction, str]:
     """A new entry from a quick input. Returns it and how it was classified:
     ``chosen``, ``rule``, ``history`` or ``ai`` (waiting on the suspense account)."""
-    from ..ai.classify import apply_rules
-
     parsed, words, when = parse(text)
     if amount is None:
         amount = parsed
@@ -140,16 +138,23 @@ def add(db: Session, ledger: Ledger, *, text: str, amount: Decimal | None = None
                         lines=[LineIn(pay.id, -sign * amount), LineIn(counter.id, sign * amount)])
     if category_id is not None:
         return tx, "chosen"
+    return tx, classify(db, ledger, tx, words, income=income, actor=actor)
+
+
+def classify(db: Session, ledger: Ledger, tx: Transaction, words: str, *, income: bool, actor: str) -> str:
+    """Classify a new entry waiting on suspense: ``rule``, ``history`` or ``ai`` (queued)."""
+    from ..ai.classify import apply_rules
+
     if apply_rules(db, tx):
-        return tx, "rule"
+        return "rule"
     found = guess(db, ledger, words, income=income)
     if found is not None:
         acc, name = found
         entries.classify(db, tx, acc, state="auto", reason=f"Comme les dernières fois / as last time: {name}",
                          confidence=None, actor=actor)
-        return tx, "history"
+        return "history"
     tx.ai_status = "pending" if get_setting(ledger, "auto_classify", True) else "none"
-    return tx, "ai"
+    return "ai"
 
 
 def sides(tx: Transaction) -> tuple[JournalLine, JournalLine]:

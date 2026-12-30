@@ -18,6 +18,7 @@ from .routers import (
     accounts,
     budgets,
     contacts,
+    feeds,
     health,
     imports,
     inbox,
@@ -96,7 +97,7 @@ api.add_middleware(
 )
 
 for r in (health.router, auth.router, accounts.router, merchants.router, transactions.router, imports.router, receipts.router,
-          reports.router, insights.router, invoices.router, tokens.router, inbox.router, mail.router, quick.router, reconcile.router,
+          reports.router, insights.router, invoices.router, tokens.router, inbox.router, mail.router, feeds.router, quick.router, reconcile.router,
           openitems.router, contacts.router, share.router, budgets.router):
     api.include_router(r)
 

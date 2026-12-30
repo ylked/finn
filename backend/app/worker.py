@@ -1,6 +1,7 @@
 """Background worker for AI jobs.
 
-State lives in the database (transactions.ai_status / receipts.status / inbound_emails.status), so jobs survive
+State lives in the database (transactions.ai_status / receipts.status / inbound_emails.status /
+feeds.next_sync_at), so jobs survive
 restarts. Rows are claimed with SELECT ... FOR UPDATE SKIP LOCKED, which makes it safe to
 run several app replicas.
 """
@@ -20,10 +21,11 @@ from .ai.client import AIError
 from .ai.receipts import extract, extract_invoice, try_match
 from .config import get_settings
 from .db import SessionLocal
-from .models import InboundEmail, Receipt, Transaction
+from .models import Feed, InboundEmail, Receipt, Transaction
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
+FEED_RETRY = dt.timedelta(hours=1)
 
 
 def _guess_merchant(db, tx: Transaction) -> None:
@@ -158,6 +160,37 @@ def _mail_one(mail_id: int) -> None:
     worker.wake()  # the new entry may wait for the AI to classify it
 
 
+def _feed_one(feed_id: int) -> None:
+    """Read a bank feed that is due, and enter what is new."""
+    from .books import feeds
+
+    with SessionLocal() as db:
+        feed = db.get(Feed, feed_id)
+        if feed is None:
+            return
+        kind, error = feed.kind, None
+        try:
+            got = feeds.fetch(feed)  # network: before any lock
+            error = got.connection.error  # what it still lists is good to take
+            history.act(db, "import", user_id=feed.created_by)
+            feed = db.get(Feed, feed_id, with_for_update=True, populate_existing=True)
+            if feed is None or not feed.enabled:
+                return
+            feeds.store(db, feed, got)
+            now = dt.datetime.now(dt.UTC)
+            feed.last_sync_at, feed.error = now, error
+            feed.next_sync_at = now + dt.timedelta(hours=feed.every_hours)
+            db.commit()
+        except Exception as e:  # the service or the network is down, a key was revoked, a closed period...
+            log.warning("feed %s (%s) failed: %s", feed_id, kind, e)
+            db.rollback()
+            feed = db.get(Feed, feed_id)
+            if feed is not None:
+                feed.error, feed.next_sync_at = str(e)[:2000], dt.datetime.now(dt.UTC) + FEED_RETRY
+                db.commit()
+    worker.wake()  # new entries may wait for the AI
+
+
 def _read_invoice(db, r: Receipt) -> None:
     """An invoice document: fill the invoice from it and book the debt."""
     from .books.invoices import apply_extraction
@@ -222,9 +255,11 @@ class Worker:
                         .order_by(InboundEmail.id)
                         .limit(10)
                     ).all()
+                    feed_ids = db.scalars(select(Feed.id).where(Feed.enabled, Feed.next_sync_at <= func.now())).all()
                 futures = [self._pool.submit(_classify_one, i) for i in tx_ids]
                 futures += [self._pool.submit(_receipt_one, i) for i in r_ids]
                 futures += [self._pool.submit(_mail_one, i) for i in mail_ids]
+                futures += [self._pool.submit(_feed_one, i) for i in feed_ids]
                 for f in futures:
                     f.result()
                 if len(tx_ids) == 50 or 10 in (len(r_ids), len(mail_ids)):

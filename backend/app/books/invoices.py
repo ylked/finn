@@ -669,11 +669,12 @@ def _score(inv: Invoice, rem: Decimal, amount_out: Decimal, date: dt.date, text:
     return strong, (2 if ref_hit else 0) + (1 if iban_hit else 0) + (1.5 if planned else 0) + sim
 
 
-def match_entry(db: Session, ledger: Ledger, tx: Transaction, be: BankEntry) -> Invoice | None:
-    """For a new statement line: the open invoice it pays (money out) or that a client pays (money in)."""
-    if be.amount == 0:
+def match_entry(db: Session, ledger: Ledger, tx: Transaction, ln: JournalLine, be: BankEntry | None = None) -> Invoice | None:
+    """For a new movement ``ln`` on a payment account, with its statement line if it has one: the open
+    invoice it pays (money out) or that a client pays (money in)."""
+    if ln.amount == 0:
         return None
-    direction = "out" if be.amount > 0 else "in"
+    direction = "out" if ln.amount > 0 else "in"
     invs = db.scalars(select(Invoice).where(Invoice.ledger_id == ledger.id, Invoice.status == "open",
                                             Invoice.direction == direction)).all()
     if not invs:
@@ -683,8 +684,8 @@ def match_entry(db: Session, ledger: Ledger, tx: Transaction, be: BankEntry) -> 
     tol = _tolerance(ledger)
     scored = []
     for inv in invs:
-        s = _score(inv, rems.get(inv.id, ZERO), abs(be.amount), tx.date, text, be.counterparty_iban,
-                   _as_planned(inv, be.account_id, be.booking_date, tol))
+        s = _score(inv, rems.get(inv.id, ZERO), abs(ln.amount), tx.date, text, be.counterparty_iban if be else None,
+                   _as_planned(inv, ln.account_id, be.booking_date if be else tx.date, tol))
         if s is not None:
             scored.append((s, inv))
     return _pick(scored)

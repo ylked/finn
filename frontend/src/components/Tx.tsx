@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, ArrowUpRight, Banknote, Bot, CircleHelp, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, ScanLine, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, PenLine, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
+import { ArrowRightLeft, ArrowUpRight, Banknote, Bot, CircleHelp, CloudDownload, CreditCard, EyeOff, FileText, Flag, Landmark, Receipt, ScanLine, Store, User, Wallet, CheckCircle2, Link2, Lock, Paperclip, PenLine, Plus, Scale, Sparkles, Trash2, Unlink, UserPlus, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -148,6 +148,7 @@ export function TxRow({ tx, onClick, selected, onSelect, raw = false, view, grou
             {tx.receipts.length > 0 && <Paperclip className="h-3 w-3 shrink-0" />}
             {tx.invoice && <FileText className="h-3 w-3 shrink-0" />}
             {tx.stats_hidden && <EyeOff className="h-3 w-3 shrink-0" />}
+            {tx.source === 'feed' && <span title={t('source_feed')}><CloudDownload className="h-3 w-3 shrink-0" /></span>}
             {(tx.source === 'manual' || tx.source === 'receipt') && <span title={t(`source_${tx.source}`)}>{tx.source === 'manual' ? <PenLine className="h-3 w-3 shrink-0" /> : <ScanLine className="h-3 w-3 shrink-0" />}</span>}
             {!tx.reconciled && tx.reconcilable && !tx.off_statement && tx.source !== 'bank' && tx.source !== 'csv' && <span title={t('not_reconciled')}><Link2 className="h-3 w-3 shrink-0 text-amber-500" /></span>}
             <span className="truncate">{counterLabel(tx, view)}</span>
