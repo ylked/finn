@@ -10,7 +10,7 @@ os.environ["UPLOAD_DIR"] = "/tmp/finn-test-uploads"
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 
-DATA = Path(__file__).resolve().parents[2] / "data"
+DATA = Path(__file__).resolve().parent / "statements"  # invented camt.053 files: never use real ones
 
 
 def _ensure_db():

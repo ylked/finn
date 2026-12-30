@@ -217,4 +217,4 @@ every entry up to that date to be on a statement.
 
 - `tests/conftest.py` runs `app/integrity.py` after every test: any broken rule fails the test.
 - Unit tests per operation of `app/books`, API tests per workflow, a full life-cycle test, and
-  regression tests from real statement files (`data/`, never committed).
+  regression tests on invented statements (`backend/tests/statements`), never real ones.

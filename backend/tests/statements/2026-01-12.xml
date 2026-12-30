@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: no real account, person or payment. -->
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>TESTMSG0007</MsgId><CreDtTm>2026-01-12T22:00:00+01:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>TESTSTMT0007</Id><ElctrncSeqNb>7</ElctrncSeqNb><CreDtTm>2026-01-12T22:00:00+01:00</CreDtTm>
+      <FrToDt><FrDtTm>2026-01-12T00:00:00+01:00</FrDtTm><ToDtTm>2026-01-12T23:59:59+01:00</ToDtTm></FrToDt>
+      <Acct><Id><IBAN>CH8800999000123456789</IBAN></Id><Ccy>CHF</Ccy><Ownr><Nm>Martin Noah</Nm></Ownr><Svcr><FinInstnId><Nm>Banque Exemple SA</Nm></FinInstnId></Svcr></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">5621.40</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-12</Dt></Dt></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">4308.90</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-12</Dt></Dt></Bal>
+      <Ntry>
+        <Amt Ccy="CHF">1276.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-12</Dt></BookgDt><ValDt><Dt>2026-01-12</Dt></ValDt><AcctSvcrRef>TEST0000000019</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000019</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">1276.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RltdPties><Cdtr><Pty><Nm>Regie Exemple SA</Nm></Pty></Cdtr></RltdPties><RmtInf><Ustrd>Loyer janvier</Ustrd></RmtInf><AddtlTxInf>e-banking order</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>e-banking order</AddtlNtryInf>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="CHF">9.35</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-12</Dt></BookgDt><ValDt><Dt>2026-01-10</Dt></ValDt><AcctSvcrRef>TEST0000000020</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000020</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">9.35</Amt><CdtDbtInd>DBIT</CdtDbtInd><AmtDtls><TxAmt><Amt Ccy="EUR">10.00</Amt><CcyXchg><SrcCcy>EUR</SrcCcy><XchgRate>0.935</XchgRate></CcyXchg></TxAmt></AmtDtls><AddtlTxInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Restaurant du Test</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Restaurant du Test</AddtlNtryInf>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="CHF">27.15</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-12</Dt></BookgDt><ValDt><Dt>2026-01-10</Dt></ValDt><AcctSvcrRef>TEST0000000021</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000021</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">27.15</Amt><CdtDbtInd>DBIT</CdtDbtInd><AddtlTxInf>Debit card payment // 1234XXXXXXXX5678 01/30 // UBER *EATS</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>Debit card payment // 1234XXXXXXXX5678 01/30 // UBER *EATS</AddtlNtryInf>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

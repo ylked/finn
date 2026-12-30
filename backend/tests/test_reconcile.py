@@ -87,7 +87,7 @@ def test_undo_of_a_classification_that_merged_a_transfer_half_restores_it(client
     bank = _setup(client, accounts)
     t = _first_imported(client, bank)
     bl = next(ln for ln in t["lines"] if ln["account_id"] == bank)
-    amt = Decimal(bl["amount"])  # money out of the bank, e.g. -26.25
+    amt = Decimal(bl["amount"])  # money out of the bank, e.g. -26.30
     card = accounts["2051"]["id"]
     cmap = {"delimiter": ";", "date_column": "Date", "date_format": "%d.%m.%Y", "description_columns": ["Text"],
             "amount_mode": "single", "amount_column": "Amount"}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented for the tests: no real account, person or payment. -->
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>TESTMSG0005</MsgId><CreDtTm>2026-01-08T22:00:00+01:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>TESTSTMT0005</Id><ElctrncSeqNb>5</ElctrncSeqNb><CreDtTm>2026-01-08T22:00:00+01:00</CreDtTm>
+      <FrToDt><FrDtTm>2026-01-08T00:00:00+01:00</FrDtTm><ToDtTm>2026-01-08T23:59:59+01:00</ToDtTm></FrToDt>
+      <Acct><Id><IBAN>CH8800999000123456789</IBAN></Id><Ccy>CHF</Ccy><Ownr><Nm>Martin Noah</Nm></Ownr><Svcr><FinInstnId><Nm>Banque Exemple SA</Nm></FinInstnId></Svcr></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">5699.45</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-08</Dt></Dt></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">5676.15</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-08</Dt></Dt></Bal>
+      <Ntry>
+        <Amt Ccy="CHF">30.10</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-08</Dt></BookgDt><ValDt><Dt>2026-01-07</Dt></ValDt><AcctSvcrRef>TEST0000000013</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000013</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">30.10</Amt><CdtDbtInd>DBIT</CdtDbtInd><AddtlTxInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Migros M Central</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Migros M Central</AddtlNtryInf>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="CHF">15.20</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-08</Dt></BookgDt><ValDt><Dt>2026-01-07</Dt></ValDt><AcctSvcrRef>TEST0000000014</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000014</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">15.20</Amt><CdtDbtInd>DBIT</CdtDbtInd><AddtlTxInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Migros Take Away</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>Debit card payment // 1234XXXXXXXX5678 01/30 // Migros Take Away</AddtlNtryInf>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="CHF">22.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-01-08</Dt></BookgDt><ValDt><Dt>2026-01-08</Dt></ValDt><AcctSvcrRef>TEST0000000015</AcctSvcrRef>
+        <NtryDtls><TxDtls><Refs><AcctSvcrRef>TEST0000000015</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs><Amt Ccy="CHF">22.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><AddtlTxInf>Credit UBS TWINT // MUELLER, ZOE</AddtlTxInf></TxDtls></NtryDtls>
+        <AddtlNtryInf>Credit UBS TWINT // MUELLER, ZOE</AddtlNtryInf>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

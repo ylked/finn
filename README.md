@@ -137,6 +137,10 @@ with `status` = `ok` works too. Docker's own HEALTHCHECK calls the same route.
 
 ### Local development
 
+Tests use invented statements (`backend/tests/statements`), never real ones. Before contributing from a machine
+that runs your own Finn, enable the hook that refuses to push secrets or data from your books:
+`git config core.hooksPath .githooks`.
+
 ```bash
 # backend (needs a Postgres; tests create/drop their own database "finn_test")
 cd backend && uv sync
